@@ -9,6 +9,7 @@ vignette: >
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+library(mcsimr)
 ```
 
 For `lavaan` simulations, `mcsimr` lets users vary population parameters across
@@ -20,21 +21,29 @@ covariances change.
 
 Use `sem_parameter_conditions()` with lavaan's usual parameter language:
 
-```{r, eval = FALSE}
+```{r}
 pc <- sem_parameter_conditions(
   lhs = c("f", "f", "y1"),
-  op = c("=~", "~~", "~~"),
-  rhs = c("y2", "f", "y1"),
+  op = c("=~", "=~", "~~"),
+  rhs = c("y2", "y3", "y1"),
   values = list(
     c(0.60, 0.80),
-    c(0.80, 1.00),
+    c(0.70, 0.90),
     c(0.40, 0.60)
   )
 )
+pc
 ```
 
 The function crosses the supplied values, so the example above creates a full
-condition grid across the loading, factor variance, and residual variance.
+condition grid across the two loadings and the residual variance.
+
+Take care with parameters that the fitted model fixes for identification. With
+`std_lv = TRUE` every latent variance is fixed to one, so a population model
+with a different latent variance puts the loadings on a different scale and the
+summary would report that scaling difference as bias. `simulation_readiness()`
+warns when the population values and the identification constraint disagree,
+and fixed parameters are never scored.
 
 ## Add missingness and nonnormality factors
 
@@ -52,19 +61,19 @@ Supported missing-data mechanisms are:
 
 The preset catalog is a quick way to start from common SEM templates:
 
-```{r, eval = FALSE}
-sem_model_presets()
+```{r}
+sem_model_presets()[c("name", "title")]
 preset <- sem_model_preset("latent_mediation")
+cat(preset$population_model)
 ```
 
 ## Build the simulation specification
 
-```{r, eval = FALSE}
-preset <- sem_model_preset("latent_mediation")
-
+```{r}
 spec <- sem_sim_spec(
   population_model = preset$population_model,
   fitted_model = preset$fitted_model,
+  std_lv = preset$std_lv,
   n = c(100, 250, 500),
   reps = 1000,
   parameter_conditions = preset$parameter_conditions,
@@ -79,11 +88,34 @@ spec <- sem_sim_spec(
   seed = 20260608
 )
 
-sem_condition_grid(spec)
-sem_model_parameters(preset$population_model)
+spec
+head(sem_condition_grid(spec)[1:8])
 sem_design_summary(spec)
 sem_design_warnings(spec)
-validate_simulation_design(spec)
+```
+
+`sem_model_parameters()` lists the parameters of a model that can be varied,
+and `validate_simulation_design()` checks that the design can be run.
+
+```{r}
+head(sem_model_parameters(preset$population_model))
+validate_simulation_design(spec)[c("level", "check")]
+```
+
+## Run a small pilot
+
+Before committing to the full grid, run a few replications of a handful of
+conditions. The seeds of a condition do not depend on which other conditions
+are run, so pilot results are a true preview of the full study.
+
+```{r pilot}
+pilot_spec <- spec
+pilot_spec$reps <- 10L
+pilot <- run_simulation_study(pilot_spec, condition_ids = c(1, 2))
+pilot$summary[1:6, c("n", "term", "true_value", "mean_estimate", "bias", "coverage")]
+
+truth <- sem_truth_map(spec$population_model, spec$fitted_model, std_lv = spec$std_lv)
+truth[truth$op == "~~" & truth$lhs %in% c("x", "m", "y"), c("lhs", "op", "rhs", "free", "true_value")]
 ```
 
 ## Add misspecification and groups

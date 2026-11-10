@@ -1,4 +1,4 @@
-url: http://marcusharrisphd.com/mcsimr/
+url: https://marcusharrisphd.com/mcsimr/
 template:
   bootstrap: 5
   bslib:
@@ -21,48 +21,60 @@ articles:
       - getting-started
       - sem-conditions
 reference:
+  - title: Package overview
+    contents:
+      - mcsimr-package
   - title: Simulation specifications
     contents:
       - ols_sim_spec
       - sem_sim_spec
+      - print.mcsimr_spec
+      - metric_catalog
+      - default_design_rationale
+  - title: SEM models and conditions
+    contents:
       - sem_model_presets
-      - sem_model_preset
-      - sem_misspecification_presets
-      - apply_sem_misspecification
-      - sem_model_parameters
       - sem_parameter_conditions
+      - sem_model_parameters
+      - sem_misspecification_presets
       - sem_condition_grid
-      - sem_design_summary
-      - sem_design_warnings
+      - sem_truth_map
+  - title: Design review
+    contents:
       - validate_simulation_design
+      - simulation_readiness
+      - readiness_decision
+      - sem_design_summary
   - title: Run simulations
     contents:
       - run_simulation_study
-      - run_simulation_shard
       - run_ols_simulation
-      - run_sem_simulation
-      - retry_failed_conditions
+      - run_replication
       - available_cores
       - condition_shards
+      - run_simulation_shard
       - collect_checkpoint_results
-  - title: Summaries and output
+      - retry_failed_conditions
+      - run_manifest_path
+      - run_failure_summary
+  - title: Summaries, tables, and figures
     contents:
       - summarize_ols_results
-      - summarize_sem_results
       - apa_metric_table
+      - write_apa_tables
       - plot_metric
       - save_metric_plots
-      - write_apa_tables
-      - write_apa_html
-      - write_apa_word
-      - simulation_methods_text
-      - run_failure_summary
-      - runtime_estimate_from_manifest
-  - title: Reproducibility
+  - title: Diagnostics and reporting
     contents:
-      - export_quarto_project
-      - read_run_manifest
-      - run_manifest_path
-      - spec_equations
+      - simulation_diagnostics
+      - missingness_diagnostics
+      - publication_checklist
+      - publication_recommendations
+      - publication_summary_text
+      - simulation_methods_text
       - sem_model_latex
+  - title: Reproducibility and export
+    contents:
+      - reproducibility_manifest
+      - export_quarto_project
       - use_mcsimr_app

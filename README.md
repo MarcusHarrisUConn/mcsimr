@@ -24,11 +24,11 @@ engine.
 
 After GitHub Pages finishes deploying, the browser demo will be available at:
 
-<http://marcusharrisphd.com/mcsimr/>
+<https://marcusharrisphd.com/mcsimr/>
 
 Package overview page:
 
-<http://marcusharrisphd.com/mcsimr/package.html>
+<https://marcusharrisphd.com/mcsimr/package.html>
 
 The live demo is powered by Shinylive, so it runs entirely in the browser. It is
 meant for small demonstrations and teaching examples. Large simulations should
@@ -51,20 +51,16 @@ performance metrics, and results that are hard to reproduce.
 - results, APA-style tables, plots, and code can be exported into a Quarto project;
 - the design vocabulary follows reviewer-facing Monte Carlo reporting guidance.
 
-## Install locally
+## Installation
 
-```r
-# From a local checkout
-install.packages("remotes")
-remotes::install_local(".")
-```
-
-After the repository is public, you can install from GitHub:
+Install the development version from GitHub:
 
 ```r
 install.packages("remotes")
 remotes::install_github("MarcusHarrisUConn/mcsimr")
 ```
+
+The Shiny workbench also needs `shiny` and `bslib`.
 
 ## Run a lavaan simulation
 
@@ -78,6 +74,7 @@ sem_model_presets()
 spec <- sem_sim_spec(
   population_model = preset$population_model,
   fitted_model = preset$fitted_model,
+  std_lv = preset$std_lv,
   n = c(100, 250, 500),
   reps = 1000,
   estimator = c("ML"),
@@ -174,6 +171,7 @@ sem_misspecification_presets()
 spec <- sem_sim_spec(
   population_model = preset$population_model,
   fitted_model = preset$fitted_model,
+  std_lv = preset$std_lv,
   n = c(100, 250),
   reps = 500,
   parameter_conditions = preset$parameter_conditions,

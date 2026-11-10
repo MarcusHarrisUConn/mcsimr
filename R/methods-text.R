@@ -1,3 +1,18 @@
+#' Draft a methods paragraph from a simulation specification
+#'
+#' Produces a plain-language description of the design (the crossed factors,
+#' the number of conditions and replications, missing-data handling, and the
+#' seed) that can be edited into a manuscript.
+#'
+#' @inheritParams run_simulation_study
+#'
+#' @return A character string of length one. It may contain Markdown code
+#'   formatting.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 500, betas = c(0.2, 0))
+#' cat(simulation_methods_text(spec))
+#' @export
 simulation_methods_text <- function(spec) {
   if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
     return(sem_methods_text(spec))

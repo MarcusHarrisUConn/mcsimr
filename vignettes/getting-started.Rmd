@@ -8,54 +8,142 @@ vignette: >
 ---
 
 ```{r, include = FALSE}
-knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height = 4)
 ```
 
-`mcsimr` is a local-first R package and Shiny workbench for Monte Carlo
-simulation studies. The package is designed so simulation decisions can be
-made in a graphical interface, exported as R code, and rerun as a reproducible
-Quarto project.
+`mcsimr` organizes a Monte Carlo simulation study around one explicit
+specification object. The specification records the design, the run uses it,
+and every table, figure, and report is generated from it. This vignette walks
+through a small study from start to finish.
 
-## Launch the app
-
-```{r, eval = FALSE}
+```{r setup}
 library(mcsimr)
+```
+
+## Specify the design
+
+Suppose we want to know how well ordinary least squares recovers two regression
+coefficients, one of them truly zero, as the sample size and the correlation
+between the predictors change. `ols_sim_spec()` crosses every factor that is
+given more than one value.
+
+```{r spec}
+spec <- ols_sim_spec(
+  n = c(50, 100, 200),
+  reps = 200,
+  betas = c(0.30, 0.00),
+  predictor_correlation = c(0.00, 0.50),
+  research_question = "How do power and Type I error change with N and collinearity?",
+  seed = 20260608
+)
+spec
+```
+
+This vignette uses 200 replications so that it builds quickly. A real study
+needs more, and the readiness review says so.
+
+```{r readiness}
+simulation_readiness(spec)[c("level", "check", "message")]
+```
+
+## Run the study
+
+`run_simulation_study()` runs every replication, summarizes the results, and
+returns a bundle with everything needed to report the study.
+
+```{r run}
+study <- run_simulation_study(spec)
+study
+```
+
+The summary has one row per condition and parameter.
+
+```{r summary}
+study$summary[c("n", "predictor_correlation", "term", "bias", "coverage", "power", "type_i_error")]
+```
+
+Every metric in `metric_catalog()` can be requested, including Monte Carlo
+standard errors that show how much of a difference between conditions could be
+simulation noise.
+
+```{r mcse}
+summarize_ols_results(
+  study$raw_results,
+  metrics = c("bias", "mcse_bias", "coverage", "mcse_coverage")
+)[1:4, ]
+```
+
+## Look at the results
+
+```{r plot}
+plot_metric(study$summary, metric = "power", term = "x1")
+```
+
+Automated diagnostics screen the run for common problems.
+
+```{r diagnostics}
+study$diagnostics[c("severity", "check", "value")]
+```
+
+## Report the study
+
+The bundle already holds a formatted table, a draft methods paragraph, and the
+metadata needed to reproduce the run.
+
+```{r report}
+apa <- apa_metric_table(study$summary, metrics = c("bias", "rmse", "coverage"))
+head(apa$table, 4)
+
+cat(study$methods_text)
+
+study$reproducibility$spec_checksum
+```
+
+## Reproducibility
+
+Each replication is seeded from the base seed, its condition, and its
+replication number. The same specification therefore gives the same results
+with one worker or many, and a single replication can be rerun on its own.
+
+```{r reproducible}
+again <- run_ols_simulation(spec, condition_ids = 3)
+original <- study$raw_results[study$raw_results$condition_id == 3, ]
+all.equal(again$estimate, original$estimate)
+```
+
+The functions also leave the random number generator of your session untouched.
+
+## Longer runs
+
+For a full-size study, add parallel workers and a checkpoint directory. An
+interrupted run picks up where it stopped when the same call is repeated.
+
+```{r long, eval = FALSE}
+study <- run_simulation_study(
+  spec,
+  workers = available_cores(),
+  checkpoint_dir = "results/checkpoints",
+  output_dir = "results"
+)
+
+read_run_manifest("results/checkpoints")
+```
+
+`output_dir` writes the raw results, summaries, tables, figures, and text to
+disk. `export_quarto_project()` goes one step further and creates a
+self-contained project that reruns the study and renders a report.
+
+```{r export, eval = FALSE}
+export_quarto_project(spec, path = "mcsimr-report", workers = 4)
+```
+
+## The Shiny app
+
+The same workflow is available without writing code.
+
+```{r app, eval = FALSE}
 use_mcsimr_app()
 ```
 
-## Run a small OLS simulation
-
-```{r, eval = FALSE}
-spec <- ols_sim_spec(
-  n = c(100, 250),
-  reps = 100,
-  betas = c(0.20, 0.30, 0.00),
-  predictor_correlation = c(0.00, 0.30),
-  error_sd = 1,
-  seed = 20260608
-)
-
-study <- run_simulation_study(
-  spec,
-  workers = 2,
-  checkpoint_dir = "results/checkpoints/ols-demo",
-  resume = TRUE
-)
-
-study$summary
-study$run_manifest
-cat(study$methods_text)
-
-read_run_manifest("results/checkpoints/ols-demo")
-```
-
-## Export a Quarto project
-
-```{r, eval = FALSE}
-export_quarto_project(
-  spec,
-  path = "mcsimr-report",
-  workers = 2,
-  checkpoint_dir = "results/checkpoints"
-)
-```
+Structural equation model simulations follow the same steps with
+`sem_sim_spec()`. See `vignette("sem-conditions")`.

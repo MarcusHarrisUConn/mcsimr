@@ -1,3 +1,24 @@
+#' Reporting checklist for a simulation study
+#'
+#' Builds a checklist of what a reader or reviewer needs in order to evaluate
+#' a simulation study, and marks each item as documented or still needing
+#' review based on the specification.
+#'
+#' @inheritParams run_simulation_study
+#'
+#' @return A data frame with one row per checklist item and the character
+#'   columns `section`, `item`, `status` (`"complete"` or `"review"`), and
+#'   `detail`.
+#'
+#' @references
+#' Morris, T. P., White, I. R., & Crowther, M. J. (2019). Using simulation
+#' studies to evaluate statistical methods. *Statistics in Medicine*, 38(11),
+#' 2074-2102. \doi{10.1002/sim.8086}
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 500, betas = c(0.2, 0))
+#' publication_checklist(spec)
+#' @export
 publication_checklist <- function(spec) {
   if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
     validate_sem_spec(spec)
@@ -61,6 +82,37 @@ publication_checklist <- function(spec) {
   )
 }
 
+#' Record the metadata needed to reproduce a simulation
+#'
+#' `reproducibility_manifest()` gathers the seed, a checksum of the
+#' specification, the R version, the platform, and the versions of the
+#' packages involved. `write_reproducibility_manifest()` saves it as YAML.
+#'
+#' @inheritParams run_simulation_study
+#' @param raw_results,summary Optional raw results and metric summary, used
+#'   only to record their row counts.
+#' @param manifest A manifest created by `reproducibility_manifest()`.
+#' @param path File to write.
+#'
+#' @return `reproducibility_manifest()` returns a named list with the
+#'   elements `generated_at`, `study_name`, `study_type`, the rationale
+#'   fields, `seed`, `spec_checksum`, `raw_results_rows`, `summary_rows`, `r`
+#'   (R version, platform, and operating system), `packages` (installed
+#'   versions, `NA` when a package is absent), and `session_info`.
+#'
+#'   `write_reproducibility_manifest()` returns `path`, invisibly, and is
+#'   called for the side effect of writing the file.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = 50, reps = 5, betas = 0.2)
+#' manifest <- reproducibility_manifest(spec)
+#' manifest$seed
+#' manifest$r
+#'
+#' path <- tempfile(fileext = ".yml")
+#' write_reproducibility_manifest(manifest, path)
+#' unlink(path)
+#' @export
 reproducibility_manifest <- function(spec, raw_results = NULL, summary = NULL) {
   if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
     validate_sem_spec(spec)
@@ -68,28 +120,16 @@ reproducibility_manifest <- function(spec, raw_results = NULL, summary = NULL) {
     validate_ols_spec(spec)
   }
 
-  package_names <- unique(c(
-    "mcsimr",
-    "lavaan",
-    "future",
-    "yaml",
-    "shiny",
-    "bslib",
-    "knitr",
-    "rmarkdown",
-    "targets",
-    "tarchetypes",
-    "quarto",
-    "testthat"
-  ))
-  installed <- utils::installed.packages()
+  package_names <- c(
+    "mcsimr", "lavaan", "parallelly", "withr", "yaml", "shiny", "bslib",
+    "knitr", "rmarkdown", "targets", "tarchetypes", "quarto", "testthat"
+  )
   package_versions <- stats::setNames(
     lapply(package_names, function(pkg) {
-      if (pkg %in% rownames(installed)) {
-        as.character(utils::packageVersion(pkg))
-      } else {
-        NA_character_
-      }
+      tryCatch(
+        as.character(utils::packageVersion(pkg)),
+        error = function(e) NA_character_
+      )
     }),
     package_names
   )
@@ -116,12 +156,41 @@ reproducibility_manifest <- function(spec, raw_results = NULL, summary = NULL) {
   )
 }
 
+#' @rdname reproducibility_manifest
+#' @export
 write_reproducibility_manifest <- function(manifest, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   yaml::write_yaml(manifest, path)
   invisible(path)
 }
 
+#' Automated diagnostics for simulation results
+#'
+#' Screens a completed run for common problems: failed replications, low
+#' convergence, confidence interval coverage far from nominal, large Monte
+#' Carlo standard errors, too few analyzed replications, improper SEM
+#' solutions, and missing-data rates that drifted from the requested rate.
+#' The thresholds are screening heuristics, not substitutes for judgment.
+#'
+#' @param results Raw simulation results from [run_ols_simulation()] or
+#'   [run_sem_simulation()].
+#' @param summary Metric summary from [summarize_ols_results()] or
+#'   [summarize_sem_results()].
+#' @param spec Optional simulation specification, used for the nominal
+#'   coverage level. Coverage is compared with 0.95 when it is `NULL`.
+#'
+#' @return A data frame with one row per check and the character columns
+#'   `severity` (`"ok"`, `"review"`, `"warning"`, or `"error"`), `check`,
+#'   `value`, and `message`.
+#'
+#' @seealso [publication_recommendations()], [plot_diagnostics()]
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' raw <- run_ols_simulation(spec)
+#' summary <- summarize_ols_results(raw)
+#' simulation_diagnostics(raw, summary, spec = spec)
+#' @export
 simulation_diagnostics <- function(results, summary, spec = NULL) {
   rows <- list()
   add <- function(severity, check, value, message) {
@@ -221,6 +290,25 @@ simulation_diagnostics <- function(results, summary, spec = NULL) {
   out
 }
 
+#' Turn diagnostics into recommended next steps
+#'
+#' Converts flagged diagnostics and unfinished checklist items into a
+#' prioritized list of actions.
+#'
+#' @param diagnostics Diagnostics data frame from [simulation_diagnostics()].
+#' @param checklist Optional checklist data frame from
+#'   [publication_checklist()].
+#'
+#' @return A data frame ordered from high to low priority, with the character
+#'   columns `priority` (`"high"`, `"medium"`, or `"low"`), `area`,
+#'   `recommendation`, and `rationale`.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' raw <- run_ols_simulation(spec)
+#' diagnostics <- simulation_diagnostics(raw, summarize_ols_results(raw), spec)
+#' publication_recommendations(diagnostics, publication_checklist(spec))
+#' @export
 publication_recommendations <- function(diagnostics, checklist = NULL) {
   rows <- list()
   add <- function(priority, area, recommendation, rationale) {
@@ -278,6 +366,37 @@ publication_recommendations <- function(diagnostics, checklist = NULL) {
   out
 }
 
+#' Draft a plain-language summary of a simulation study
+#'
+#' `publication_summary_text()` combines the research question, design,
+#' rationale, readiness decision, diagnostics, and top recommendations into a
+#' short narrative. `write_publication_summary()` saves it to a file.
+#'
+#' @inheritParams run_simulation_study
+#' @inheritParams publication_recommendations
+#' @param recommendations Optional recommendations data frame from
+#'   [publication_recommendations()]. Computed when `NULL`.
+#' @param text Summary text to write.
+#' @param path File to write.
+#'
+#' @return `publication_summary_text()` returns a character string of length
+#'   one, with paragraphs separated by blank lines.
+#'
+#'   `write_publication_summary()` returns `path`, invisibly, and is called
+#'   for the side effect of writing the file.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' raw <- run_ols_simulation(spec)
+#' diagnostics <- simulation_diagnostics(raw, summarize_ols_results(raw), spec)
+#'
+#' text <- publication_summary_text(spec, diagnostics)
+#' cat(text)
+#'
+#' path <- tempfile(fileext = ".md")
+#' write_publication_summary(text, path)
+#' unlink(path)
+#' @export
 publication_summary_text <- function(spec, diagnostics, checklist = NULL, recommendations = NULL) {
   if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
     validate_sem_spec(spec)
@@ -330,6 +449,8 @@ publication_summary_text <- function(spec, diagnostics, checklist = NULL, recomm
   )
 }
 
+#' @rdname publication_summary_text
+#' @export
 write_publication_summary <- function(text, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   writeLines(text, path)

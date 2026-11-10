@@ -14,6 +14,27 @@ ols_formula_latex <- function(formula_text) {
   paste0(response, " = \\beta_0 + ", rhs, " + \\varepsilon")
 }
 
+#' Convert model syntax to LaTeX equations
+#'
+#' `sem_model_latex()` converts lavaan model syntax into simple LaTeX
+#' equations for reports. `spec_equations()` returns the equations for the
+#' fitted model of any simulation specification. The conversion is a
+#' line-by-line convenience for measurement (`=~`), regression (`~`), and
+#' covariance (`~~`) statements; it is not a full lavaan parser.
+#'
+#' @param model lavaan model syntax as a single string.
+#' @param spec A simulation specification created by [ols_sim_spec()] or
+#'   [sem_sim_spec()].
+#'
+#' @return A character vector of LaTeX equation strings, one per model
+#'   statement.
+#'
+#' @examples
+#' sem_model_latex("f =~ y1 + y2 + y3\nf ~ x")
+#'
+#' spec <- ols_sim_spec(n = 50, reps = 5, betas = c(0.2, 0.3))
+#' spec_equations(spec)
+#' @export
 sem_model_latex <- function(model) {
   lines <- trimws(unlist(strsplit(model, "\n", fixed = TRUE)))
   lines <- lines[nzchar(lines)]

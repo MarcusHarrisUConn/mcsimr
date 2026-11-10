@@ -1,3 +1,32 @@
+#' Locate and read a run manifest
+#'
+#' Checkpointed runs keep a `run-manifest.csv` file in the checkpoint
+#' directory that records the status of every condition.
+#'
+#' @param checkpoint_dir Checkpoint directory used for a run.
+#'
+#' @return `run_manifest_path()` returns the path to the manifest file as a
+#'   character string, or `NULL` when `checkpoint_dir` is `NULL` or empty.
+#'
+#'   `read_run_manifest()` returns a data frame with one row per condition
+#'   and the columns `condition_id`, `status` (`"queued"`, `"running"`,
+#'   `"completed"`, `"resumed"`, or `"failed"`), `checkpoint_file`,
+#'   `started_at`, `finished_at`, `duration_seconds`, `attempts`, `n_rows`,
+#'   `error`, `resumed_from_checkpoint`, and `updated_at`, followed by the
+#'   design columns of the condition grid. An empty data frame is returned
+#'   when no manifest exists.
+#'
+#' @seealso [run_failure_summary()], [retry_failed_conditions()]
+#'
+#' @examples
+#' checkpoints <- file.path(tempdir(), "mcsimr-manifest")
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 5, betas = 0.2)
+#' raw <- run_ols_simulation(spec, checkpoint_dir = checkpoints)
+#'
+#' run_manifest_path(checkpoints)
+#' read_run_manifest(checkpoints)
+#' unlink(checkpoints, recursive = TRUE)
+#' @export
 run_manifest_path <- function(checkpoint_dir) {
   if (is.null(checkpoint_dir) || !nzchar(checkpoint_dir)) {
     return(NULL)
@@ -5,6 +34,8 @@ run_manifest_path <- function(checkpoint_dir) {
   file.path(checkpoint_dir, "run-manifest.csv")
 }
 
+#' @rdname run_manifest_path
+#' @export
 read_run_manifest <- function(checkpoint_dir) {
   path <- run_manifest_path(checkpoint_dir)
   if (is.null(path) || !file.exists(path)) {

@@ -1,3 +1,35 @@
+#' Fitted-model misspecification presets
+#'
+#' `sem_misspecification_presets()` lists the available presets.
+#' `apply_sem_misspecification()` rewrites fitted-model syntax so it departs
+#' from the population model in one specific way, for example by omitting a
+#' cross-loading. [sem_sim_spec()] applies a preset through its
+#' `misspecification` argument.
+#'
+#' The presets edit the model syntax line by line. They expect one statement
+#' per line and warn when a preset finds nothing to change.
+#'
+#' @param fitted_model lavaan model syntax to modify.
+#' @param preset Name of a misspecification preset.
+#' @param population_model lavaan population model, used to tell latent from
+#'   observed variables.
+#'
+#' @return `sem_misspecification_presets()` returns a data frame with the
+#'   character columns `name`, `title`, and `description`.
+#'
+#'   `apply_sem_misspecification()` returns the modified lavaan syntax as a
+#'   character string of length one.
+#'
+#' @examples
+#' sem_misspecification_presets()
+#'
+#' preset <- sem_model_preset("two_factor_cfa")
+#' cat(apply_sem_misspecification(
+#'   preset$fitted_model,
+#'   preset = "wrong_factor_structure",
+#'   population_model = preset$population_model
+#' ))
+#' @export
 sem_misspecification_presets <- function() {
   data.frame(
     name = c(
@@ -31,6 +63,8 @@ sem_misspecification_presets <- function() {
   )
 }
 
+#' @rdname sem_misspecification_presets
+#' @export
 apply_sem_misspecification <- function(fitted_model,
                                        preset = "none",
                                        population_model = fitted_model) {

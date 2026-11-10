@@ -1,3 +1,21 @@
+#' Validate a simulation design before running it
+#'
+#' Checks that a specification can be run: that the lavaan syntax parses,
+#' that the condition grid can be built, and that varied parameters exist in
+#' the population model. The readiness checks from [simulation_readiness()]
+#' are appended.
+#'
+#' @inheritParams run_simulation_study
+#'
+#' @return A data frame with one row per check and the character columns
+#'   `level` (`"ok"`, `"info"`, `"warning"`, or `"error"`), `check`, and
+#'   `message`. Rows with level `"error"` mean the design cannot be run as
+#'   specified.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' validate_simulation_design(spec)
+#' @export
 validate_simulation_design <- function(spec) {
   if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
     return(validate_sem_design(spec))
@@ -5,6 +23,32 @@ validate_simulation_design <- function(spec) {
   validate_ols_design(spec)
 }
 
+#' Review whether a design is ready for its intended use
+#'
+#' Applies rule-of-thumb checks to a specification before it is run: the
+#' number of replications, the total number of model fits, sample size
+#' relative to the number of parameters, missing-data settings, and whether
+#' the rationale fields are filled in. `"publication"` mode uses stricter
+#' thresholds than `"teaching"` mode, for example at least 500 rather than
+#' 100 replications per condition. The thresholds are screening heuristics
+#' and should not replace a justification based on the Monte Carlo standard
+#' error a study needs.
+#'
+#' @inheritParams run_simulation_study
+#' @param mode Readiness standard, either `"teaching"` or `"publication"`.
+#'   Defaults to the `readiness_mode` stored in the specification.
+#'
+#' @return A data frame with one row per check and the character columns
+#'   `mode`, `level` (`"ok"`, `"info"`, or `"warning"`), `check`, `message`,
+#'   and `action` (the suggested next step).
+#'
+#' @seealso [readiness_decision()]
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 200, betas = c(0.2, 0))
+#' simulation_readiness(spec)
+#' simulation_readiness(spec, mode = "publication")
+#' @export
 simulation_readiness <- function(spec, mode = NULL) {
   if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
     validate_sem_spec(spec)
@@ -82,6 +126,24 @@ simulation_readiness <- function(spec, mode = NULL) {
     add("warning", "missing rate", "One or more missing-data rates are high.", "Monitor convergence, admissibility, and effective sample size by condition.")
   }
 
+  if (is_sem_spec(spec)) {
+    scale_mismatches <- sem_scale_mismatches(spec)
+    if (nrow(scale_mismatches)) {
+      add(
+        "warning",
+        "identification scale",
+        sem_scale_mismatch_message(scale_mismatches),
+        paste(
+          "Make the population values match the identification constraint: with std_lv = TRUE",
+          "give latent variables a (residual) variance of 1, and with std_lv = FALSE give each",
+          "latent variable a first loading of 1."
+        )
+      )
+    } else {
+      add("ok", "identification scale", "Fixed parameters of the fitted model match the population values.", "No action needed.")
+    }
+  }
+
   rationale_fields <- c("research_question", "design_rationale", "metric_rationale", "interpretation_plan")
   missing_rationale <- rationale_fields[!vapply(rationale_fields, function(field) {
     !is.null(spec[[field]]) && nzchar(spec[[field]])
@@ -102,6 +164,27 @@ simulation_readiness <- function(spec, mode = NULL) {
   out
 }
 
+#' Reduce readiness checks to a single decision
+#'
+#' Combines the readiness review with, optionally, post-run diagnostics and
+#' the reporting checklist into one overall recommendation.
+#'
+#' @param readiness Readiness data frame from [simulation_readiness()].
+#' @param diagnostics Optional diagnostics data frame from
+#'   [simulation_diagnostics()].
+#' @param checklist Optional checklist data frame from
+#'   [publication_checklist()].
+#'
+#' @return A one-row data frame with the columns `decision`
+#'   (`"revise_before_claims"`, `"pilot_or_document"`,
+#'   `"ready_for_publication_review"`, or `"run_review"`), `decision_label`,
+#'   `level`, `issues` (the number of flagged items), `message`, and
+#'   `next_step`.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 200, betas = c(0.2, 0))
+#' readiness_decision(simulation_readiness(spec))
+#' @export
 readiness_decision <- function(readiness, diagnostics = NULL, checklist = NULL) {
   if (is.null(readiness) || !nrow(readiness)) {
     return(data.frame(

@@ -2,6 +2,26 @@
 
 ## First CRAN submission
 
+### Correctness
+
+- SEM summaries now score only parameters that the fitted model estimates. Parameters fixed for identification, such as marker loadings or latent variances under `std_lv = TRUE`, were previously reported with bias and zero coverage.
+- `simulation_readiness()`, `validate_simulation_design()`, and `sem_design_warnings()` now warn when the fitted model fixes a parameter to a value that differs from the population model, which would make the summaries report a scaling difference as bias.
+- SEM presets now match their identification constraint and carry a recommended `std_lv` value. The structural regression and latent mediation presets use residual latent variances of 1, the latent growth and Bollen presets use `std_lv = FALSE`, and the default varied parameters no longer include a fixed latent variance.
+- Corrected the residual covariances of the Bollen political democracy preset, which previously defined a population covariance matrix that was not positive definite, and added the missing `y6 ~~ y8` covariance.
+- Replication seeds are now computed without integer overflow, so designs with several thousand conditions no longer fall back to an unseeded random state. Seeds for smaller designs are unchanged.
+- Simulation functions restore the random number generator state of the calling session.
+- `sem_truth_map()` gains a `std_lv` argument and a `free` column, and lists the variances and covariances that lavaan adds automatically.
+
+### New features
+
+- Added the performance metrics `empirical_se`, `model_se`, `mcse_bias`, and `mcse_coverage` (Morris, White, & Crowther, 2019). They are available through the `metrics` argument and are not part of the defaults.
+- Added `print()` methods for simulation specifications and study bundles.
+- Parallel runs now reuse one worker cluster for the whole run instead of starting a new cluster for every condition.
+- Every exported function now has its own help page with a described return value and a runnable example.
+- `available_cores()` uses `parallelly`, which replaces the dependency on `future`.
+
+### Earlier development
+
 - Added a local Shiny workbench for designing, running, and exporting Monte Carlo simulation studies.
 - Added OLS simulation specifications with sample size, predictor correlation, residual SD, seed, replication count, checkpointing, parallel workers, and APA-style summaries.
 - Added lavaan SEM simulation specifications with population and fitted model syntax, estimator conditions, convergence/improper-solution summaries, fit indices, model-equation LaTeX, and Quarto export.

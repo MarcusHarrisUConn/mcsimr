@@ -1,3 +1,42 @@
+#' Summarize raw simulation results into performance metrics
+#'
+#' Aggregates replication-level estimates into performance measures for each
+#' condition and parameter. Parameter-level measures use converged
+#' replications only, and only parameters with a known population value are
+#' summarized. Convergence and improper-solution rates count each replication
+#' once.
+#'
+#' Every metric listed by [metric_catalog()] can be requested, including the
+#' empirical and model-based standard errors and the Monte Carlo standard
+#' errors of bias and coverage, which are not part of the defaults.
+#'
+#' @param results Raw results from [run_ols_simulation()] (for
+#'   `summarize_ols_results()`) or [run_sem_simulation()] (for
+#'   `summarize_sem_results()`).
+#' @param metrics Names of the performance metrics to return.
+#'
+#' @return A data frame with one row per condition and parameter. It holds
+#'   the design columns of the condition, `term`, `true_value`, `reps` (the
+#'   number of converged replications analyzed), and one numeric column per
+#'   requested metric. `power` and `relative_bias` are `NA` for parameters
+#'   whose population value is zero, and `type_i_error` is `NA` for all other
+#'   parameters.
+#'
+#' @inherit metric_catalog references
+#'
+#' @seealso [apa_metric_table()], [plot_metric()], [simulation_diagnostics()]
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' raw <- run_ols_simulation(spec)
+#' summarize_ols_results(raw)
+#'
+#' # Request Monte Carlo standard errors for bias and coverage
+#' summarize_ols_results(
+#'   raw,
+#'   metrics = c("bias", "mcse_bias", "coverage", "mcse_coverage")
+#' )
+#' @export
 summarize_ols_results <- function(results, metrics = default_metrics("ols")) {
   parameter_rows <- !is.na(results$true_value)
   x <- results[parameter_rows & results$converged, , drop = FALSE]
@@ -5,6 +44,7 @@ summarize_ols_results <- function(results, metrics = default_metrics("ols")) {
     stop("No converged parameter-level results were available to summarize.", call. = FALSE)
   }
 
+  status <- condition_status_list(results)
   split_key <- interaction(
     x$condition_id, x$n, x$predictor_correlation, x$error_sd, x$term,
     drop = TRUE,
@@ -13,31 +53,16 @@ summarize_ols_results <- function(results, metrics = default_metrics("ols")) {
   groups <- split(x, split_key)
 
   summaries <- lapply(groups, function(dat) {
-    true <- dat$true_value[1L]
-    estimate <- dat$estimate
-    rejection <- dat$p_value < dat$alpha[1L]
-    coverage <- dat$conf_low <= true & dat$conf_high >= true
-    reps <- length(estimate)
-
     data.frame(
       condition_id = dat$condition_id[1L],
       n = dat$n[1L],
       predictor_correlation = dat$predictor_correlation[1L],
       error_sd = dat$error_sd[1L],
       term = dat$term[1L],
-      true_value = true,
-      reps = reps,
-      convergence_rate = mean(replication_status(results, dat$condition_id[1L])$converged, na.rm = TRUE),
-      mean_estimate = mean(estimate, na.rm = TRUE),
-      bias = mean(estimate - true, na.rm = TRUE),
-      relative_bias = if (isTRUE(all.equal(true, 0))) NA_real_ else mean((estimate - true) / true, na.rm = TRUE),
-      mse = mean((estimate - true)^2, na.rm = TRUE),
-      rmse = sqrt(mean((estimate - true)^2, na.rm = TRUE)),
-      coverage = mean(coverage, na.rm = TRUE),
-      rejection_rate = mean(rejection, na.rm = TRUE),
-      power = if (isTRUE(all.equal(true, 0))) NA_real_ else mean(rejection, na.rm = TRUE),
-      type_i_error = if (isTRUE(all.equal(true, 0))) mean(rejection, na.rm = TRUE) else NA_real_,
-      mcse_rejection = sqrt(mean(rejection, na.rm = TRUE) * (1 - mean(rejection, na.rm = TRUE)) / reps),
+      true_value = dat$true_value[1L],
+      reps = nrow(dat),
+      convergence_rate = mean(status[[as.character(dat$condition_id[1L])]]$converged, na.rm = TRUE),
+      parameter_metrics(dat),
       stringsAsFactors = FALSE
     )
   })
@@ -64,6 +89,30 @@ default_apa_caption <- function() {
   "Table 1\nMonte Carlo simulation performance metrics by condition and parameter."
 }
 
+#' Format a metric summary as an APA-style table
+#'
+#' Relabels the columns of a metric summary, rounds the numeric values, and
+#' renders the result as a Markdown table.
+#'
+#' @param summary Metric summary from [summarize_ols_results()] or
+#'   [summarize_sem_results()].
+#' @param metrics Metrics to include as columns.
+#' @param digits Number of decimal places.
+#' @param caption Table caption.
+#'
+#' @return A list with the elements `caption` (character), `table` (a data
+#'   frame with display labels as column names and formatted character
+#'   values), and `markdown` (a character vector of Markdown table lines).
+#'
+#' @seealso [write_apa_tables()]
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' summary <- summarize_ols_results(run_ols_simulation(spec))
+#' apa <- apa_metric_table(summary, metrics = c("bias", "rmse", "coverage"))
+#' apa$table
+#' writeLines(apa$markdown)
+#' @export
 apa_metric_table <- function(summary,
                              metrics = default_metrics("ols"),
                              digits = 3L,
@@ -91,11 +140,15 @@ apa_metric_table <- function(summary,
     relative_bias = "Relative bias",
     mse = "MSE",
     rmse = "RMSE",
+    empirical_se = "Empirical SE",
+    model_se = "Model SE",
     coverage = "Coverage",
     rejection_rate = "Rejection rate",
     power = "Power",
     type_i_error = "Type I error",
-    mcse_rejection = "MCSE",
+    mcse_bias = "MCSE (bias)",
+    mcse_coverage = "MCSE (coverage)",
+    mcse_rejection = "MCSE (rejection)",
     convergence_rate = "Convergence",
     improper_solution_rate = "Improper solution",
     mean_cfi = "Mean CFI",
@@ -114,6 +167,8 @@ apa_metric_table <- function(summary,
   list(caption = caption, table = tab, markdown = markdown_table(tab, caption))
 }
 
+#' @rdname summarize_ols_results
+#' @export
 summarize_sem_results <- function(results, metrics = default_metrics("sem")) {
   parameter_rows <- !is.na(results$true_value)
   x <- results[parameter_rows & results$converged, , drop = FALSE]
@@ -121,6 +176,8 @@ summarize_sem_results <- function(results, metrics = default_metrics("sem")) {
     stop("No converged SEM parameter-level results were available to summarize.", call. = FALSE)
   }
 
+  status <- condition_status_list(results)
+  fit <- condition_fit_means(results)
   split_key <- interaction(
     x$condition_id, x$n, x$estimator, x$missing_rate, x$missing_mechanism,
     x$skewness, x$kurtosis,
@@ -131,13 +188,9 @@ summarize_sem_results <- function(results, metrics = default_metrics("sem")) {
   groups <- split(x, split_key)
 
   summaries <- lapply(groups, function(dat) {
-    true <- dat$true_value[1L]
-    estimate <- dat$estimate
-    rejection <- dat$p_value < dat$alpha[1L]
-    coverage <- dat$conf_low <= true & dat$conf_high >= true
-    reps <- length(estimate)
-    condition_rows <- results[results$condition_id == dat$condition_id[1L], , drop = FALSE]
-    condition_status <- replication_status(results, dat$condition_id[1L])
+    condition_key <- as.character(dat$condition_id[1L])
+    condition_status <- status[[condition_key]]
+    condition_fit <- fit[[condition_key]]
 
     data.frame(
       condition_id = dat$condition_id[1L],
@@ -149,24 +202,15 @@ summarize_sem_results <- function(results, metrics = default_metrics("sem")) {
       kurtosis = dat$kurtosis[1L],
       parameter_conditions = dat$parameter_conditions[1L],
       term = dat$term[1L],
-      true_value = true,
-      reps = reps,
+      true_value = dat$true_value[1L],
+      reps = nrow(dat),
       convergence_rate = mean(condition_status$converged, na.rm = TRUE),
       improper_solution_rate = mean(condition_status$improper_solution, na.rm = TRUE),
-      mean_estimate = mean(estimate, na.rm = TRUE),
-      bias = mean(estimate - true, na.rm = TRUE),
-      relative_bias = if (isTRUE(all.equal(true, 0))) NA_real_ else mean((estimate - true) / true, na.rm = TRUE),
-      mse = mean((estimate - true)^2, na.rm = TRUE),
-      rmse = sqrt(mean((estimate - true)^2, na.rm = TRUE)),
-      coverage = mean(coverage, na.rm = TRUE),
-      rejection_rate = mean(rejection, na.rm = TRUE),
-      power = if (isTRUE(all.equal(true, 0))) NA_real_ else mean(rejection, na.rm = TRUE),
-      type_i_error = if (isTRUE(all.equal(true, 0))) mean(rejection, na.rm = TRUE) else NA_real_,
-      mcse_rejection = sqrt(mean(rejection, na.rm = TRUE) * (1 - mean(rejection, na.rm = TRUE)) / reps),
-      mean_cfi = mean(unique(condition_rows[c("rep_id", "cfi")])$cfi, na.rm = TRUE),
-      mean_tli = mean(unique(condition_rows[c("rep_id", "tli")])$tli, na.rm = TRUE),
-      mean_rmsea = mean(unique(condition_rows[c("rep_id", "rmsea")])$rmsea, na.rm = TRUE),
-      mean_srmr = mean(unique(condition_rows[c("rep_id", "srmr")])$srmr, na.rm = TRUE),
+      parameter_metrics(dat),
+      mean_cfi = condition_fit[["cfi"]],
+      mean_tli = condition_fit[["tli"]],
+      mean_rmsea = condition_fit[["rmsea"]],
+      mean_srmr = condition_fit[["srmr"]],
       stringsAsFactors = FALSE
     )
   })
@@ -182,6 +226,57 @@ summarize_sem_results <- function(results, metrics = default_metrics("sem")) {
   out[, intersect(keep, names(out)), drop = FALSE]
 }
 
+# Parameter-level performance measures for one condition-by-term group of
+# converged replications. Monte Carlo standard errors follow Morris, White, and
+# Crowther (2019).
+parameter_metrics <- function(dat) {
+  true <- dat$true_value[1L]
+  estimate <- dat$estimate
+  reps <- length(estimate)
+  null_effect <- isTRUE(all.equal(true, 0))
+  rejection <- mean(dat$p_value < dat$alpha[1L], na.rm = TRUE)
+  coverage <- mean(dat$conf_low <= true & dat$conf_high >= true, na.rm = TRUE)
+  empirical_se <- if (sum(!is.na(estimate)) > 1L) stats::sd(estimate, na.rm = TRUE) else NA_real_
+  mse <- mean((estimate - true)^2, na.rm = TRUE)
+
+  data.frame(
+    mean_estimate = mean(estimate, na.rm = TRUE),
+    bias = mean(estimate - true, na.rm = TRUE),
+    relative_bias = if (null_effect) NA_real_ else mean((estimate - true) / true, na.rm = TRUE),
+    mse = mse,
+    rmse = sqrt(mse),
+    empirical_se = empirical_se,
+    model_se = sqrt(mean(dat$std_error^2, na.rm = TRUE)),
+    coverage = coverage,
+    rejection_rate = rejection,
+    power = if (null_effect) NA_real_ else rejection,
+    type_i_error = if (null_effect) rejection else NA_real_,
+    mcse_bias = empirical_se / sqrt(reps),
+    mcse_coverage = sqrt(coverage * (1 - coverage) / reps),
+    mcse_rejection = sqrt(rejection * (1 - rejection) / reps),
+    stringsAsFactors = FALSE
+  )
+}
+
+# Replication-level status for every condition, computed once per summary.
+condition_status_list <- function(results) {
+  ids <- unique(results$condition_id)
+  stats::setNames(lapply(ids, function(id) replication_status(results, id)), as.character(ids))
+}
+
+# Mean fit indices per condition, counting each replication once.
+condition_fit_means <- function(results) {
+  indices <- c("cfi", "tli", "rmsea", "srmr")
+  ids <- unique(results$condition_id)
+  stats::setNames(lapply(ids, function(id) {
+    rows <- results[results$condition_id == id, , drop = FALSE]
+    rows <- rows[!duplicated(rows$rep_id), , drop = FALSE]
+    vapply(indices, function(index) {
+      if (index %in% names(rows)) mean(rows[[index]], na.rm = TRUE) else NA_real_
+    }, numeric(1L))
+  }), as.character(ids))
+}
+
 replication_status <- function(results, condition_id) {
   rows <- results[results$condition_id == condition_id, , drop = FALSE]
   if (!nrow(rows)) {
@@ -192,24 +287,20 @@ replication_status <- function(results, condition_id) {
       stringsAsFactors = FALSE
     ))
   }
-  pieces <- split(rows, rows$rep_id, drop = TRUE)
-  out <- lapply(pieces, function(dat) {
-    improper <- if ("improper_solution" %in% names(dat)) {
-      vals <- dat$improper_solution
-      if (all(is.na(vals))) NA else any(vals, na.rm = TRUE)
-    } else {
-      NA
-    }
-    data.frame(
-      rep_id = dat$rep_id[[1L]],
-      converged = any(dat$converged, na.rm = TRUE),
-      improper_solution = improper,
-      stringsAsFactors = FALSE
-    )
-  })
-  out <- do.call(rbind, out)
-  rownames(out) <- NULL
-  out
+  rep_ids <- sort(unique(rows$rep_id))
+  by_rep <- factor(rows$rep_id, levels = rep_ids)
+  any_true <- function(x) if (all(is.na(x))) NA else any(x, na.rm = TRUE)
+  improper <- if ("improper_solution" %in% names(rows)) {
+    as.logical(tapply(rows$improper_solution, by_rep, any_true))
+  } else {
+    rep(NA, length(rep_ids))
+  }
+  data.frame(
+    rep_id = rep_ids,
+    converged = as.logical(tapply(rows$converged, by_rep, any, na.rm = TRUE)),
+    improper_solution = improper,
+    stringsAsFactors = FALSE
+  )
 }
 
 markdown_table <- function(tab, caption = NULL) {
@@ -219,12 +310,41 @@ markdown_table <- function(tab, caption = NULL) {
   c(if (!is.null(caption)) c(caption, "") else character(), header, divider, rows)
 }
 
+#' Write an APA-style table to a file
+#'
+#' `write_apa_tables()` writes Markdown and `write_apa_html()` writes a
+#' styled HTML document. `write_apa_word()` writes the same HTML to a `.doc`
+#' file that Microsoft Word and similar word processors open as an editable
+#' table.
+#'
+#' @param apa_table Table object created by [apa_metric_table()].
+#' @param path File to write. Missing parent directories are created.
+#'   `write_apa_word()` appends `.doc` when `path` has no `.doc` or `.html`
+#'   extension.
+#'
+#' @return The path written, invisibly. Called for the side effect of writing
+#'   the file.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' summary <- summarize_ols_results(run_ols_simulation(spec))
+#' apa <- apa_metric_table(summary, metrics = c("bias", "rmse", "coverage"))
+#'
+#' dir <- file.path(tempdir(), "mcsimr-tables")
+#' write_apa_tables(apa, file.path(dir, "table.md"))
+#' write_apa_html(apa, file.path(dir, "table.html"))
+#' write_apa_word(apa, file.path(dir, "table.doc"))
+#' list.files(dir)
+#' unlink(dir, recursive = TRUE)
+#' @export
 write_apa_tables <- function(apa_table, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   writeLines(apa_table$markdown, path)
   invisible(path)
 }
 
+#' @rdname write_apa_tables
+#' @export
 write_apa_html <- function(apa_table, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   tab <- apa_table$table
@@ -252,6 +372,8 @@ write_apa_html <- function(apa_table, path) {
   invisible(path)
 }
 
+#' @rdname write_apa_tables
+#' @export
 write_apa_word <- function(apa_table, path) {
   if (!grepl("[.](doc|html?)$", path, ignore.case = TRUE)) {
     path <- paste0(path, ".doc")
@@ -285,6 +407,39 @@ html_escape <- function(x) {
   x
 }
 
+#' Plot simulation performance metrics and diagnostics
+#'
+#' `plot_metric()` draws a metric against sample size with one line per
+#' parameter. `plot_metric_heatmap()` shows the same metric as a sample size
+#' by parameter heatmap, averaging over any other design factors.
+#' `plot_diagnostics()` draws a bar chart of diagnostic severities.
+#'
+#' The plots use base graphics. With `path = NULL` they are drawn on the
+#' current graphics device; otherwise they are written to a PNG file.
+#'
+#' @param summary Metric summary from [summarize_ols_results()] or
+#'   [summarize_sem_results()].
+#' @param metric Name of the metric column to plot.
+#' @param term Optional parameter names to keep.
+#' @param path Optional PNG file to write instead of drawing on the current
+#'   device. Missing parent directories are created.
+#' @param width,height PNG size in pixels.
+#' @param diagnostics Diagnostics data frame from [simulation_diagnostics()].
+#'
+#' @return `path`, invisibly (`NULL` when the plot was drawn on the current
+#'   device). Called for the side effect of drawing a plot.
+#'
+#' @seealso [save_metric_plots()]
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100, 200), reps = 20, betas = c(0.2, 0))
+#' raw <- run_ols_simulation(spec)
+#' summary <- summarize_ols_results(raw)
+#'
+#' plot_metric(summary, metric = "rmse")
+#' plot_metric_heatmap(summary, metric = "bias")
+#' plot_diagnostics(simulation_diagnostics(raw, summary, spec))
+#' @export
 plot_metric <- function(summary,
                         metric = "bias",
                         term = NULL,
@@ -329,6 +484,8 @@ plot_metric <- function(summary,
   invisible(path)
 }
 
+#' @rdname plot_metric
+#' @export
 plot_metric_heatmap <- function(summary,
                                 metric = "bias",
                                 term = NULL,
@@ -385,6 +542,8 @@ plot_metric_heatmap <- function(summary,
   invisible(path)
 }
 
+#' @rdname plot_metric
+#' @export
 plot_diagnostics <- function(diagnostics,
                              path = NULL,
                              width = 900,
@@ -414,6 +573,30 @@ plot_diagnostics <- function(diagnostics,
   invisible(path)
 }
 
+#' Save a set of simulation figures as PNG files
+#'
+#' `save_metric_plots()` writes one line plot per metric.
+#' `save_publication_plots()` writes a line plot and a heatmap per metric
+#' plus the diagnostic severity plot.
+#'
+#' @inheritParams plot_metric
+#' @param path Directory in which to write the PNG files. It is created when
+#'   it does not exist.
+#' @param metrics Metrics to plot. Defaults to whichever of bias, RMSE,
+#'   coverage, power, and Type I error are present in `summary`.
+#'
+#' @return A named character vector of the PNG file paths written, invisibly.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' raw <- run_ols_simulation(spec)
+#' summary <- summarize_ols_results(raw)
+#'
+#' figures <- file.path(tempdir(), "mcsimr-figures")
+#' files <- save_metric_plots(summary, figures)
+#' basename(files)
+#' unlink(figures, recursive = TRUE)
+#' @export
 save_metric_plots <- function(summary,
                               path,
                               metrics = default_plot_metrics(summary)) {
@@ -425,6 +608,8 @@ save_metric_plots <- function(summary,
   invisible(files)
 }
 
+#' @rdname save_metric_plots
+#' @export
 save_publication_plots <- function(summary,
                                    diagnostics,
                                    path,

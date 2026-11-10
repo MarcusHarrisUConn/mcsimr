@@ -1,40 +1,53 @@
 Package: mcsimr
-Title: Local Monte Carlo Simulation Workbench
+Title: Design, Run, and Report Monte Carlo Simulation Studies
 Version: 0.1.0
-Authors@R: c(
-    person("Marcus", "Harris", email = "marcus.harris.uconn@gmail.com", role = c("aut", "cre"))
-    )
-Description: A local-first R package and Shiny app foundation for designing,
-    running, checkpointing, summarizing, and exporting reproducible Monte Carlo
-    simulation studies. The engine supports ordinary least squares regression
-    and structural equation model simulations through lavaan, including
-    condition grids for sample sizes, estimators, and population parameters.
+Authors@R:
+    person("Marcus", "Harris", , "marcus.harris.uconn@gmail.com",
+           role = c("aut", "cre", "cph"))
+Description: Tools for planning, running, and reporting Monte Carlo
+    simulation studies of statistical models. Simulation designs are stored
+    as explicit specification objects for ordinary least squares regression
+    and for structural equation models fitted with 'lavaan' (Rosseel, 2012,
+    <doi:10.18637/jss.v048.i02>), including crossed conditions for sample
+    size, estimator, population parameters, missing-data mechanisms,
+    nonnormality, model misspecification, and multiple groups. Runs can use
+    parallel workers, resume from checkpoints, and be split into shards for
+    high-performance computing clusters, and give identical results for any
+    number of workers. Results are summarized with the performance measures
+    and Monte Carlo standard errors described by Morris, White, and Crowther
+    (2019) <doi:10.1002/sim.8086>, and can be exported as formatted tables,
+    figures, methods text, reproducibility manifests, and rerunnable
+    'Quarto' projects. A 'shiny' application provides a graphical interface
+    to the same workflow.
 License: MIT + file LICENSE
-URL: https://marcusharrisphd.com/mcsimr/, https://github.com/MarcusHarrisUConn/mcsimr
+URL: https://marcusharrisphd.com/mcsimr/,
+    https://github.com/MarcusHarrisUConn/mcsimr
 BugReports: https://github.com/MarcusHarrisUConn/mcsimr/issues
-Encoding: UTF-8
-Language: en-US
-Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.2
-VignetteBuilder: knitr
 Depends:
     R (>= 4.2.0)
 Imports:
-    grDevices,
     graphics,
+    grDevices,
     lavaan,
-    stats,
-    utils,
     parallel,
-    future,
+    parallelly,
+    stats,
+    tools,
+    utils,
+    withr,
     yaml
 Suggests:
-    shiny,
     bslib,
     knitr,
+    quarto,
     rmarkdown,
+    shiny,
     targets,
     tarchetypes,
-    quarto,
     testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Config/testthat/edition: 3
+Encoding: UTF-8
+Language: en-US
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.0

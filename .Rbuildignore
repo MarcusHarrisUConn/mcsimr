@@ -20,3 +20,6 @@
 ^[.]targets$
 ^[.]tarchetypes$
 ^mcsimr_.*[.]tar[.]gz$
+^CRAN-SUBMISSION$
+^revdep$
+^[.]claude$

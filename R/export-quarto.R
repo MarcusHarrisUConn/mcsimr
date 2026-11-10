@@ -1,3 +1,29 @@
+#' Export a simulation as a rerunnable Quarto project
+#'
+#' Writes a self-contained project directory containing the specification, a
+#' `run.R` script that reruns the study, and a Quarto report that sources it.
+#' The simulation is not run during the export. Rendering the report requires
+#' the Quarto command line tool.
+#'
+#' @inheritParams run_simulation_study
+#' @param path Directory to create for the exported project.
+#' @param overwrite Whether an existing directory at `path` may be written
+#'   into. Existing template files are replaced.
+#' @param workers Number of parallel workers written into the generated
+#'   `run.R` script.
+#' @param checkpoint_dir Checkpoint directory written into the generated
+#'   `run.R` script, relative to the project directory.
+#'
+#' @return The normalized path of the project directory, invisibly. Called
+#'   for the side effect of writing the project files to `path`.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 20, betas = c(0.2, 0))
+#' project <- file.path(tempdir(), "mcsimr-report")
+#' export_quarto_project(spec, project)
+#' list.files(project)
+#' unlink(project, recursive = TRUE)
+#' @export
 export_quarto_project <- function(spec,
                                   path,
                                   overwrite = FALSE,
@@ -99,10 +125,38 @@ default_simulation_script <- function() {
   )
 }
 
+#' Launch the mcsimr Shiny workbench
+#'
+#' Opens the point-and-click interface for designing, running, and exporting
+#' simulation studies. The app needs the suggested packages \pkg{shiny} and
+#' \pkg{bslib}.
+#'
+#' @param ... Arguments passed to [shiny::runApp()], such as `port` or
+#'   `launch.browser`.
+#'
+#' @return Called for its side effect of running the app. The function
+#'   normally does not return until the app is stopped; it then returns the
+#'   value of [shiny::runApp()], invisibly.
+#'
+#' @examples
+#' if (interactive()) {
+#'   use_mcsimr_app()
+#' }
+#' @export
 use_mcsimr_app <- function(...) {
+  needed <- c("shiny", "bslib")
+  absent <- needed[!vapply(needed, requireNamespace, logical(1L), quietly = TRUE)]
+  if (length(absent)) {
+    stop(
+      "The mcsimr app needs the following package(s): ",
+      paste(absent, collapse = ", "),
+      ". Install them with install.packages().",
+      call. = FALSE
+    )
+  }
   app_dir <- system.file("shiny", package = "mcsimr")
   if (!nzchar(app_dir)) {
     stop("Could not find the installed Shiny app directory.", call. = FALSE)
   }
-  shiny::runApp(app_dir, ...)
+  invisible(shiny::runApp(app_dir, ...))
 }

@@ -1,42 +1,32 @@
-## R CMD check results
+## Submission
 
-Local checks were run on macOS Tahoe 26.5.2, R 4.6.1:
-
-```r
-R CMD build .
-R CMD check --as-cran --no-manual mcsimr_0.1.0.tar.gz
-```
-
-Result:
-
-- 0 errors
-- 0 warnings
-- 1 note
-
-The local check used pandoc from the installed Quarto distribution:
-`/Applications/quarto/bin/tools/aarch64`.
-
-The single note is expected for this first CRAN submission:
-
-```text
-New submission
-```
-
-Additional release checks:
-
-- `Rscript dev/check-publication-readiness.R`: local release gate for app syntax, tests, source build, CRAN-style checks, spelling, and URLs.
-- `urlchecker::url_check()`: all URLs are correct.
-- `spelling::spell_check_package()`: no spelling errors found.
-
-One lavaan-dependent test is skipped on this local machine because
-`parallel::detectCores()` returns `NA`, which prevents lavaan 0.6-21 from
-initializing. The package reports this condition explicitly during SEM runs.
+This is a new submission.
 
 ## Test environments
 
-- local macOS Tahoe 26.5.2, R 4.6.1
-- GitHub Actions R-CMD-check on ubuntu-latest
+- local macOS Tahoe 26.6.2 (aarch64), R 4.6.1
+- GitHub Actions: macOS (release), Windows (release), Ubuntu (devel, release, oldrel-1)
+
+## R CMD check results
+
+0 errors | 0 warnings | 1 note
+
+- checking CRAN incoming feasibility ... NOTE: New submission.
+  The words flagged as possibly misspelled in DESCRIPTION (Crowther, Rosseel)
+  are author names in the cited references.
+
+## Notes for reviewers
+
+- Functions write files only to paths supplied by the user. Examples, tests,
+  and vignettes write to `tempdir()` and remove what they create.
+- Parallel execution is opt-in. Examples and vignettes use one worker, and the
+  tests use at most two.
+- Simulation functions derive a seed for every replication from a
+  user-supplied base seed so that results are reproducible. They restore the
+  random number generator state of the calling session on exit.
+- `use_mcsimr_app()` launches a 'shiny' application and is only demonstrated
+  inside `if (interactive())`.
 
 ## Downstream dependencies
 
-There are currently no downstream CRAN dependencies.
+There are currently no downstream dependencies.

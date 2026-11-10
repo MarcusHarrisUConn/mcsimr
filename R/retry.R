@@ -1,3 +1,27 @@
+#' Rerun the failed conditions of a checkpointed simulation
+#'
+#' Reads the run manifest in `checkpoint_dir`, reruns every condition marked
+#' `"failed"`, and updates the checkpoints and the manifest.
+#'
+#' @inheritParams run_simulation_study
+#' @param checkpoint_dir Checkpoint directory used for the original run.
+#' @param condition_ids Optional subset of failed condition identifiers to
+#'   retry.
+#'
+#' @return A data frame of raw results for the conditions that succeeded on
+#'   retry, in the format described in [run_ols_simulation()]. When no
+#'   condition needed a retry, or none succeeded, an empty data frame is
+#'   returned invisibly.
+#'
+#' @examples
+#' checkpoints <- file.path(tempdir(), "mcsimr-retry")
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 5, betas = 0.2)
+#' raw <- run_ols_simulation(spec, checkpoint_dir = checkpoints)
+#'
+#' # Nothing failed, so there is nothing to retry
+#' retry_failed_conditions(spec, checkpoint_dir = checkpoints)
+#' unlink(checkpoints, recursive = TRUE)
+#' @export
 retry_failed_conditions <- function(spec,
                                     checkpoint_dir,
                                     workers = 1L,
@@ -45,11 +69,7 @@ retry_failed_conditions <- function(spec,
       increment_attempt = TRUE
     )
     result <- tryCatch(
-      if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
-        run_sem_condition(spec, condition, workers = workers)
-      } else {
-        run_condition(spec, condition, workers = workers)
-      },
+      run_condition_replications(spec, condition, workers = workers),
       error = identity
     )
     if (inherits(result, "error")) {

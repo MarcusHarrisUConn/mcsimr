@@ -1,3 +1,35 @@
+#' Ready-made SEM population and analysis models
+#'
+#' `sem_model_presets()` lists the built-in starting points and
+#' `sem_model_preset()` returns one of them: confirmatory factor models, a
+#' latent structural regression, latent mediation, a latent growth model, and
+#' the political democracy model of Bollen (1989).
+#'
+#' @param name Preset name, one of the values in the `name` column of
+#'   `sem_model_presets()`.
+#'
+#' @return `sem_model_presets()` returns a data frame with the character
+#'   columns `name`, `title`, and `description`.
+#'
+#'   `sem_model_preset()` returns a list with the elements `name`, `title`,
+#'   `description`, `population_model` and `fitted_model` (lavaan syntax),
+#'   `std_lv` (the latent-variable identification that matches the scale of
+#'   the population values; pass it to [sem_sim_spec()]),
+#'   `parameter_conditions` (a suggested set of varied parameters; see
+#'   [sem_parameter_conditions()]), and `builder` (text fields used by the
+#'   Shiny app's model builder).
+#'
+#' @references
+#' Bollen, K. A. (1989). *Structural Equations with Latent Variables*. Wiley.
+#' \doi{10.1002/9781118619179}
+#'
+#' @examples
+#' sem_model_presets()
+#'
+#' preset <- sem_model_preset("latent_mediation")
+#' cat(preset$population_model)
+#' cat(preset$fitted_model)
+#' @export
 sem_model_presets <- function() {
   data.frame(
     name = c(
@@ -28,6 +60,8 @@ sem_model_presets <- function() {
   )
 }
 
+#' @rdname sem_model_presets
+#' @export
 sem_model_preset <- function(name = "one_factor_cfa") {
   presets <- sem_model_presets()
   name <- match.arg(name, presets$name)
@@ -48,11 +82,12 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         sep = "\n"
       ),
       fitted_model = "f =~ y1 + y2 + y3 + y4",
+      std_lv = TRUE,
       parameter_conditions = sem_parameter_conditions(
-        lhs = c("f", "f"),
+        lhs = c("f", "y4"),
         op = c("=~", "~~"),
-        rhs = c("y2", "f"),
-        values = list(c(0.60, 0.80), c(0.80, 1.00))
+        rhs = c("y2", "y4"),
+        values = list(c(0.60, 0.80), c(0.60, 0.75))
       ),
       builder = list(
         factor_names = "f",
@@ -86,6 +121,7 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "f1 ~~ f2",
         sep = "\n"
       ),
+      std_lv = TRUE,
       parameter_conditions = sem_parameter_conditions(
         lhs = c("f2", "f1"),
         op = c("=~", "~~"),
@@ -109,7 +145,7 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "y =~ 0.70*y1 + 0.80*y2 + 0.75*y3",
         "y ~ 0.45*x",
         "x ~~ 1*x",
-        "y ~~ 0.7975*y",
+        "y ~~ 1*y",
         "x1 ~~ 0.36*x1",
         "x2 ~~ 0.4375*x2",
         "x3 ~~ 0.51*x3",
@@ -124,10 +160,11 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "y ~ x",
         sep = "\n"
       ),
+      std_lv = TRUE,
       parameter_conditions = sem_parameter_conditions(
         lhs = c("y", "y"),
-        op = c("~", "~~"),
-        rhs = c("x", "y"),
+        op = c("~", "=~"),
+        rhs = c("x", "y2"),
         values = list(c(0.25, 0.45, 0.65), c(0.60, 0.80))
       ),
       builder = list(
@@ -149,8 +186,8 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "m ~ 0.40*x",
         "y ~ 0.35*m + 0.20*x",
         "x ~~ 1*x",
-        "m ~~ 0.84*m",
-        "y ~~ 0.78*y",
+        "m ~~ 1*m",
+        "y ~~ 1*y",
         "x1 ~~ 0.36*x1",
         "x2 ~~ 0.4375*x2",
         "x3 ~~ 0.51*x3",
@@ -170,6 +207,7 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "y ~ m + x",
         sep = "\n"
       ),
+      std_lv = TRUE,
       parameter_conditions = sem_parameter_conditions(
         lhs = c("m", "y", "y"),
         op = c("~", "~", "~"),
@@ -206,6 +244,7 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "i ~~ s",
         sep = "\n"
       ),
+      std_lv = FALSE,
       parameter_conditions = sem_parameter_conditions(
         lhs = c("s", "i"),
         op = c("~~", "~~"),
@@ -233,11 +272,12 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "ind60 ~~ 0.448*ind60",
         "dem60 ~~ 3.956*dem60",
         "dem65 ~~ 0.172*dem65",
-        "y1 ~~ 1.892*y5",
-        "y2 ~~ 7.373*y4",
-        "y2 ~~ 2.488*y6",
-        "y3 ~~ 5.067*y7",
-        "y4 ~~ 1.706*y8",
+        "y1 ~~ 0.624*y5",
+        "y2 ~~ 1.313*y4",
+        "y2 ~~ 2.153*y6",
+        "y3 ~~ 0.795*y7",
+        "y4 ~~ 0.348*y8",
+        "y6 ~~ 1.356*y8",
         "x1 ~~ 0.082*x1",
         "x2 ~~ 0.120*x2",
         "x3 ~~ 0.467*x3",
@@ -261,8 +301,10 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         "y2 ~~ y4 + y6",
         "y3 ~~ y7",
         "y4 ~~ y8",
+        "y6 ~~ y8",
         sep = "\n"
       ),
+      std_lv = FALSE,
       parameter_conditions = sem_parameter_conditions(
         lhs = c("dem65", "ind60", "dem60"),
         op = c("~", "=~", "~~"),
@@ -273,7 +315,7 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         factor_names = "ind60, dem60, dem65",
         indicator_map = "ind60: x1, x2, x3\ndem60: y1, y2, y3, y4\ndem65: y5, y6, y7, y8",
         loading_map = "ind60: 1, 2.180, 1.819\ndem60: 1, 1.257, 1.058, 1.265\ndem65: 1, 1.186, 1.280, 1.266",
-        factor_covariances = "y1 ~~ 1.892*y5\ny2 ~~ 7.373*y4\ny2 ~~ 2.488*y6\ny3 ~~ 5.067*y7\ny4 ~~ 1.706*y8",
+        factor_covariances = "y1 ~~ 0.624*y5\ny2 ~~ 1.313*y4\ny2 ~~ 2.153*y6\ny3 ~~ 0.795*y7\ny4 ~~ 0.348*y8\ny6 ~~ 1.356*y8",
         structural_paths = "dem60 ~ 1.483*ind60\ndem65 ~ 0.572*ind60 + 0.837*dem60"
       )
     )

@@ -516,7 +516,7 @@ build_sem_syntax <- function(factor_names,
 
 default_population <- "f =~ 0.70*y1 + 0.80*y2 + 0.90*y3 + 0.50*y4\nf ~~ 1*f\ny1 ~~ 0.51*y1\ny2 ~~ 0.36*y2\ny3 ~~ 0.19*y3\ny4 ~~ 0.75*y4"
 default_fitted <- "f =~ y1 + y2 + y3 + y4"
-default_parameter_conditions <- "f =~ y2: 0.60, 0.80\nf ~~ f: 0.80, 1.00"
+default_parameter_conditions <- "f =~ y2: 0.60, 0.80\ny4 ~~ y4: 0.60, 0.75"
 bollen_population <- "
 ind60 =~ 1*x1 + 2.180*x2 + 1.819*x3
 dem60 =~ 1*y1 + 1.257*y2 + 1.058*y3 + 1.265*y4
@@ -936,7 +936,7 @@ server <- function(input, output, session) {
 
   output$parallel_status <- renderText({
     paste0(
-      "Detected ", future::availableCores()[[1L]], " cores; this run will use ",
+      "Detected ", available_cores(reserve = 0), " cores; this run will use ",
       active_workers(), " worker", if (active_workers() == 1L) "." else "s."
     )
   })
@@ -997,6 +997,7 @@ server <- function(input, output, session) {
     preset <- sem_model_preset(name)
     updateTextAreaInput(session, "population_model", value = preset$population_model)
     updateTextAreaInput(session, "fitted_model", value = preset$fitted_model)
+    updateCheckboxInput(session, "std_lv", value = !identical(preset$std_lv, FALSE))
     updateTextAreaInput(session, "parameter_conditions", value = format_parameter_conditions_for_app(preset$parameter_conditions))
     updateTextInput(session, "factor_names", value = preset$builder$factor_names)
     updateTextAreaInput(session, "indicator_map", value = preset$builder$indicator_map)

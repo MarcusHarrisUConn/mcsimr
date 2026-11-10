@@ -3,6 +3,7 @@ Bollen
 CFA
 CFI
 CMD
+Crowther
 Curran
 FIML
 HPC
@@ -13,16 +14,21 @@ Misspecification
 Nonnormality
 RMSEA
 Roadmap
+Rosseel
 SLURM
 SRMR
 Shinylive
 TLI
 checkpointed
 checkpointing
+doi
+jss
 lavaan
 lavaan's
+listwise
 lockfiles
 misspecification
+misspecified
 nonnormal
 nonnormality
 pkgdown
@@ -30,5 +36,7 @@ rerunnable
 resumability
 roadmap
 runnable
+severities
+sharded
 sharding
 subfolder

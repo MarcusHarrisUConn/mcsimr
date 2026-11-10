@@ -13,6 +13,7 @@ lavaan_runtime_error <- function() {
 
 run_sem_replication <- function(spec, condition, rep_id) {
   validate_sem_spec(spec)
+  withr::local_preserve_seed()
   set_replication_seed(spec$seed, condition$condition_id, rep_id)
   if (!lavaan_runtime_available()) {
     return(sem_error_row(spec, condition, rep_id, lavaan_runtime_error()))
@@ -95,6 +96,9 @@ run_sem_replication <- function(spec, condition, rep_id) {
   )
   pe$key <- sem_param_key(pe$lhs, pe$op, pe$rhs)
   pe$true_value <- true_values[pe$key]
+  # Parameters fixed by the fitted model (marker loadings, standardized latent
+  # variances, user constraints) are not estimates, so they are never scored.
+  pe$true_value[!sem_free_parameter(fit, pe)] <- NA_real_
 
   fit_indices <- sem_fit_indices(fit)
   improper <- sem_improper_solution(pe)
@@ -141,38 +145,7 @@ run_sem_replication <- function(spec, condition, rep_id) {
 
 run_sem_condition <- function(spec, condition, workers = 1L) {
   validate_sem_spec(spec)
-  reps <- seq_len(spec$reps)
-
-  if (workers > 1L) {
-    cl <- parallel::makeCluster(workers)
-    on.exit(parallel::stopCluster(cl), add = TRUE)
-    parallel::clusterEvalQ(cl, library(lavaan))
-    parallel::clusterExport(
-      cl,
-      varlist = c(
-        "spec", "condition", "run_sem_replication", "sem_error_row",
-        "sem_true_values", "sem_param_key", "sem_fit_indices",
-        "sem_improper_solution", "validate_sem_spec",
-        "apply_sem_parameter_conditions", "normalize_sem_parameter_conditions",
-        "sem_parameter_conditions", "sem_condition_column_names",
-        "apply_mcar_missing", "apply_sem_missing", "resolve_missing_targets",
-        "missing_probabilities", "standardize_for_missing", "sem_moment_arg",
-        "simulate_sem_data", "sem_group_sample_sizes",
-        "sem_missingness_summary", "replication_seed", "set_replication_seed",
-        "lavaan_runtime_available", "lavaan_runtime_error"
-      ),
-      envir = environment()
-    )
-    pieces <- parallel::parLapply(
-      cl,
-      reps,
-      function(rep_id) run_sem_replication(spec, condition, rep_id)
-    )
-  } else {
-    pieces <- lapply(reps, function(rep_id) run_sem_replication(spec, condition, rep_id))
-  }
-
-  do.call(rbind, pieces)
+  run_condition_replications(spec, condition, workers = workers)
 }
 
 simulate_sem_data <- function(spec, model, n, skewness = 0, kurtosis = 0) {
@@ -215,6 +188,8 @@ sem_group_sample_sizes <- function(n, group_labels, group_proportions = NULL) {
   pmax(1L, counts)
 }
 
+#' @rdname run_ols_simulation
+#' @export
 run_sem_simulation <- function(spec,
                                workers = 1L,
                                checkpoint_dir = NULL,
@@ -222,94 +197,7 @@ run_sem_simulation <- function(spec,
                                condition_ids = NULL) {
   validate_sem_spec(spec)
   grid <- subset_condition_grid(sem_condition_grid(spec), condition_ids = condition_ids)
-
-  if (!is.null(checkpoint_dir)) {
-    dir.create(checkpoint_dir, recursive = TRUE, showWarnings = FALSE)
-    yaml::write_yaml(spec, file.path(checkpoint_dir, "spec.yml"))
-    initialize_run_manifest(grid, checkpoint_dir)
-  }
-
-  results <- vector("list", nrow(grid))
-  for (i in seq_len(nrow(grid))) {
-    condition <- grid[i, , drop = FALSE]
-    checkpoint_file <- if (!is.null(checkpoint_dir)) {
-      condition_checkpoint_path(checkpoint_dir, condition$condition_id)
-    } else {
-      NULL
-    }
-
-    if (resume && !is.null(checkpoint_file) && file.exists(checkpoint_file)) {
-      checkpoint_result <- tryCatch(
-        read_condition_checkpoint(checkpoint_file, condition_id = condition$condition_id),
-        error = identity
-      )
-      if (!inherits(checkpoint_result, "error")) {
-        update_run_manifest(
-          checkpoint_dir = checkpoint_dir,
-          condition_id = condition$condition_id,
-          status = "resumed",
-          finished_at = current_manifest_time(),
-          n_rows = nrow(checkpoint_result),
-          error = NA_character_,
-          resumed_from_checkpoint = TRUE
-        )
-        results[[i]] <- checkpoint_result
-        next
-      }
-      update_run_manifest(
-        checkpoint_dir = checkpoint_dir,
-        condition_id = condition$condition_id,
-        status = "queued",
-        error = paste("Invalid checkpoint, rerunning:", conditionMessage(checkpoint_result)),
-        resumed_from_checkpoint = FALSE
-      )
-    }
-
-    started <- Sys.time()
-    update_run_manifest(
-      checkpoint_dir = checkpoint_dir,
-      condition_id = condition$condition_id,
-      status = "running",
-      started_at = format(started, "%Y-%m-%d %H:%M:%S"),
-      error = NA_character_,
-      resumed_from_checkpoint = FALSE,
-      increment_attempt = TRUE
-    )
-    condition_result <- tryCatch(
-      run_sem_condition(spec, condition, workers = workers),
-      error = identity
-    )
-    if (inherits(condition_result, "error")) {
-      update_run_manifest(
-        checkpoint_dir = checkpoint_dir,
-        condition_id = condition$condition_id,
-        status = "failed",
-        finished_at = current_manifest_time(),
-        duration_seconds = as.numeric(difftime(Sys.time(), started, units = "secs")),
-        error = conditionMessage(condition_result),
-        resumed_from_checkpoint = FALSE
-      )
-      stop(conditionMessage(condition_result), call. = FALSE)
-    }
-    if (!is.null(checkpoint_file)) {
-      saveRDS(condition_result, checkpoint_file)
-    }
-    update_run_manifest(
-      checkpoint_dir = checkpoint_dir,
-      condition_id = condition$condition_id,
-      status = "completed",
-      finished_at = current_manifest_time(),
-      duration_seconds = as.numeric(difftime(Sys.time(), started, units = "secs")),
-      n_rows = nrow(condition_result),
-      error = NA_character_,
-      resumed_from_checkpoint = FALSE
-    )
-    results[[i]] <- condition_result
-  }
-
-  out <- do.call(rbind, results)
-  rownames(out) <- NULL
-  out
+  run_condition_grid(spec, grid, workers = workers, checkpoint_dir = checkpoint_dir, resume = resume)
 }
 
 sem_true_values <- function(population_model) {
@@ -324,10 +212,45 @@ sem_true_values <- function(population_model) {
   vals
 }
 
-sem_truth_map <- function(population_model, fitted_model = NULL) {
+#' Map fitted SEM parameters to their population values
+#'
+#' Shows which parameters of the fitted model have an explicit population
+#' value in the population model. Only those parameters are scored for bias,
+#' coverage, and rejection rates, so the table is a quick audit of what a
+#' simulation can and cannot say about parameter recovery.
+#'
+#' @param population_model lavaan model syntax with numeric population values.
+#' @param fitted_model lavaan model syntax for the fitted model. Defaults to
+#'   the population model.
+#' @param std_lv Whether the fitted model identifies latent variables by
+#'   fixing their variances to one, as in [sem_sim_spec()].
+#'
+#' @details
+#' Parameters that the fitted model fixes, such as marker loadings or the
+#' latent variances under `std_lv = TRUE`, are not estimates and are never
+#' scored. If a fixed value differs from the population value, the remaining
+#' parameters of that latent variable are estimated on a different scale than
+#' their population values. [simulation_readiness()] warns about this.
+#'
+#' @return A data frame with one row per fitted parameter, including the
+#'   variances and covariances that lavaan adds automatically, and the columns
+#'   `lhs`, `op`, `rhs`, `key` (the three joined by `|`), `free` (whether the
+#'   fitted model estimates the parameter; `NA` when no fitted model is
+#'   given), `truth_available` (logical), `true_value` (`NA` when no
+#'   population value was found), and `truth_note`.
+#'
+#' @examples
+#' preset <- sem_model_preset("one_factor_cfa")
+#' sem_truth_map(preset$population_model, preset$fitted_model)
+#' @export
+sem_truth_map <- function(population_model, fitted_model = NULL, std_lv = TRUE) {
   true_values <- sem_true_values(population_model)
-  model <- if (is.null(fitted_model)) population_model else fitted_model
-  tab <- lavaan::lavaanify(model, fixed.x = FALSE)
+  if (is.null(fitted_model)) {
+    tab <- lavaan::lavaanify(population_model, fixed.x = FALSE)
+    tab$free <- NA_integer_
+  } else {
+    tab <- lavaan::lavaanify(fitted_model, fixed.x = FALSE, auto = TRUE, std.lv = isTRUE(std_lv))
+  }
   keep <- tab$op %in% c("=~", "~", "~~", "~1")
   tab <- tab[keep, , drop = FALSE]
   keys <- sem_param_key(tab$lhs, tab$op, tab$rhs)
@@ -336,6 +259,7 @@ sem_truth_map <- function(population_model, fitted_model = NULL) {
     op = tab$op,
     rhs = tab$rhs,
     key = keys,
+    free = if (all(is.na(tab$free))) NA else tab$free > 0L,
     truth_available = keys %in% names(true_values),
     true_value = unname(true_values[keys]),
     stringsAsFactors = FALSE
@@ -345,7 +269,18 @@ sem_truth_map <- function(population_model, fitted_model = NULL) {
     "explicit population value found",
     "no explicit population value found; parameter is omitted from bias/coverage summaries"
   )
-  unique(out)
+  fixed <- !is.na(out$free) & !out$free
+  out$truth_note[fixed] <- "fixed in the fitted model; not estimated, so omitted from bias/coverage summaries"
+  out <- unique(out)
+  rownames(out) <- NULL
+  out
+}
+
+sem_free_parameter <- function(fit, pe) {
+  pt <- lavaan::parTable(fit)
+  group <- function(tab) if ("group" %in% names(tab)) tab$group else rep(1L, nrow(tab))
+  free_keys <- paste(pt$lhs, pt$op, pt$rhs, group(pt), sep = "|")[pt$free > 0L]
+  paste(pe$lhs, pe$op, pe$rhs, group(pe), sep = "|") %in% free_keys
 }
 
 sem_param_key <- function(lhs, op, rhs) {
@@ -504,6 +439,35 @@ sem_missingness_summary <- function(dat, targets = NULL, driver = NULL, mechanis
   )
 }
 
+#' Compare requested and observed missing-data rates
+#'
+#' Summarizes, for each condition of an SEM simulation, how closely the
+#' proportion of values actually deleted matched the requested missing-data
+#' rate.
+#'
+#' @param results Raw SEM results from [run_sem_simulation()].
+#'
+#' @return A data frame with one row per condition and the columns
+#'   `condition_id`, `requested_missing_rate`, `missing_mechanism`,
+#'   `replications`, `mean_observed_missing_rate` (over all cells),
+#'   `mean_observed_target_missing_rate` (over targeted cells only),
+#'   `min_observed_missing_rate`, and `max_observed_missing_rate`. An empty
+#'   data frame is returned when `results` has no missingness columns, as for
+#'   OLS results.
+#'
+#' @examples
+#' preset <- sem_model_preset("one_factor_cfa")
+#' spec <- sem_sim_spec(
+#'   preset$population_model,
+#'   preset$fitted_model,
+#'   n = 200,
+#'   reps = 3,
+#'   missing_rate = 0.1,
+#'   missing = "fiml"
+#' )
+#' raw <- run_sem_simulation(spec)
+#' missingness_diagnostics(raw)
+#' @export
 missingness_diagnostics <- function(results) {
   needed <- c("condition_id", "rep_id", "missing_rate", "missing_mechanism", "observed_missing_rate")
   if (!all(needed %in% names(results))) {
