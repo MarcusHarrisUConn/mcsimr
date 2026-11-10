@@ -156,6 +156,24 @@ collect_checkpoint_results <- function(checkpoint_dir,
   out
 }
 
+#' List the conditions in a simulation design
+#'
+#' Returns one row per condition for either an OLS or a SEM specification.
+#' The `condition_id` column is the identifier used by [run_condition()],
+#' [condition_shards()], checkpoints and the run manifest.
+#'
+#' @param spec A specification from [ols_sim_spec()] or [sem_sim_spec()].
+#'
+#' @return A data frame with one row per condition. It always has a
+#'   `condition_id` column, followed by the design factors of the study type.
+#'
+#' @seealso [sem_condition_grid()] for the SEM-specific grid.
+#'
+#' @examples
+#' spec <- ols_sim_spec(n = c(50, 100), reps = 10, betas = c(0.3, 0),
+#'                      error_sd = c(1, 2))
+#' simulation_condition_grid(spec)
+#' @export
 simulation_condition_grid <- function(spec) {
   if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
     validate_sem_spec(spec)

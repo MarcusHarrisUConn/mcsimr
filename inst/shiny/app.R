@@ -2,6 +2,13 @@ library(shiny)
 library(bslib)
 library(mcsimr)
 
+# Default location for checkpoints and exports. The app never writes into the
+# installed package or the working directory unless the user enters a path.
+app_output_dir <- getOption(
+  "mcsimr.app_output_dir",
+  file.path(normalizePath(tempdir(), winslash = "/"), "mcsimr")
+)
+
 split_csv <- function(x) {
   vals <- trimws(unlist(strsplit(as.character(x), ",", fixed = TRUE)))
   vals[nzchar(vals)]
@@ -576,7 +583,8 @@ ui <- page_sidebar(
     checkboxInput("use_parallel", "Use multiple cores", TRUE),
     numericInput("workers", "Workers", max(1, available_cores()), min = 1, step = 1),
     helpText(textOutput("parallel_status", inline = TRUE)),
-    textInput("checkpoint_dir", "Checkpoint directory", "output/checkpoints/sem_app"),
+    textInput("checkpoint_dir", "Checkpoint directory", file.path(app_output_dir, "checkpoints")),
+    helpText("Results go to a temporary folder unless you enter a project folder here."),
     actionButton("run", "Run simulation", class = "btn-primary")
   ),
   navset_tab(
@@ -870,7 +878,7 @@ ui <- page_sidebar(
       "Quarto Export",
       card(
         card_header("Reproducible Quarto project"),
-        textInput("export_path", "Quarto export path", "output/quarto/sem_simulation_project"),
+        textInput("export_path", "Quarto export path", file.path(app_output_dir, "quarto", "sem_simulation_project")),
         actionButton("export_quarto", "Export Quarto project"),
         verbatimTextOutput("export_status"),
         selectInput("export_file", "Project file", choices = character()),
@@ -918,6 +926,37 @@ server <- function(input, output, session) {
       )
     ))
   }
+
+  # Swap the default study text when the simulation family changes, leaving
+  # any field the user has edited untouched.
+  study_text_defaults <- function(model) {
+    list(
+      study_name = if (identical(model, "sem")) "lavaan Monte Carlo Simulation" else "OLS Monte Carlo Simulation",
+      research_question = if (identical(model, "sem")) {
+        "How does SEM parameter recovery vary across sample sizes?"
+      } else {
+        "How does regression coefficient recovery vary across sample sizes?"
+      },
+      design_rationale = default_design_rationale(model),
+      metric_rationale = default_metric_rationale(model),
+      interpretation_plan = default_interpretation_plan(model)
+    )
+  }
+
+  observeEvent(input$simulation_type, {
+    model <- if (identical(input$simulation_type, "sem")) "sem" else "ols"
+    other <- study_text_defaults(setdiff(c("sem", "ols"), model))
+    current <- study_text_defaults(model)
+    for (field in names(current)) {
+      if (identical(trimws(input[[field]]), other[[field]])) {
+        if (identical(field, "study_name")) {
+          updateTextInput(session, field, value = current[[field]])
+        } else {
+          updateTextAreaInput(session, field, value = current[[field]])
+        }
+      }
+    }
+  }, ignoreInit = TRUE)
 
   notify_operation_error <- function(status, error) {
     message <- conditionMessage(error)
@@ -1173,7 +1212,9 @@ server <- function(input, output, session) {
 
   spec <- reactive({
     issues <- blocking_input_issues()
-    validate(need(!nrow(issues), paste(issues$field[[1L]], issues$message[[1L]], sep = ": ")))
+    if (nrow(issues)) {
+      validate(paste(issues$field[[1L]], issues$message[[1L]], sep = ": "))
+    }
     if (identical(input$simulation_type, "sem")) {
     sem_sim_spec(
         population_model = input$population_model,
@@ -1279,7 +1320,7 @@ server <- function(input, output, session) {
     grid <- if (identical(current_spec$type, "sem")) {
       sem_condition_grid(current_spec)
     } else {
-      condition_grid(current_spec)
+      simulation_condition_grid(current_spec)
     }
     total_fits <- nrow(grid) * current_spec$reps
     data.frame(
@@ -1302,14 +1343,14 @@ server <- function(input, output, session) {
     if (identical(current_spec$type, "sem")) {
       sem_condition_grid(current_spec)
     } else {
-      condition_grid(current_spec)
+      simulation_condition_grid(current_spec)
     }
   }, striped = TRUE, bordered = TRUE)
 
   observeEvent(input$run, {
     tryCatch({
       current_spec <- spec()
-      grid <- if (identical(current_spec$type, "sem")) sem_condition_grid(current_spec) else condition_grid(current_spec)
+      grid <- if (identical(current_spec$type, "sem")) sem_condition_grid(current_spec) else simulation_condition_grid(current_spec)
       append_run_log(
         "queued",
         paste0(

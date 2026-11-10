@@ -19,6 +19,7 @@ list(
       reps = 1000,
       estimator = "ML",
       parameter_conditions = preset$parameter_conditions,
+      std_lv = preset$std_lv,
       missing = "fiml",
       missing_rate = c(0, 0.10),
       missing_mechanism = c("mcar", "mar", "mnar"),

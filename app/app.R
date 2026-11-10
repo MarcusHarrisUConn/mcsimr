@@ -388,7 +388,15 @@ extract_sem_truth <- function(population_model) {
   if (!length(rows)) {
     return(data.frame(term = "f =~ y1", true_value = 0.70, stringsAsFactors = FALSE))
   }
-  do.call(rbind, rows)
+  truth <- do.call(rbind, rows)
+  # Latent variances are fixed for identification in the fitted model, so they
+  # are not estimated parameters and do not belong in a performance table.
+  latent <- unique(trimws(sub("=~.*$", "", grep("=~", lines, fixed = TRUE, value = TRUE))))
+  fixed_variance <- truth$term %in% paste(latent, "~~", latent)
+  if (any(!fixed_variance)) {
+    truth <- truth[!fixed_variance, , drop = FALSE]
+  }
+  truth
 }
 
 sem_preview_summary <- function(population_model, n_values, reps, alpha, seed) {
@@ -487,7 +495,7 @@ preview_design_warnings <- function(n, reps, missing_rate, missing_method) {
 
   add_message(
     "info",
-    "This public page runs only a small browser-side SEM preview. Use the generated R or Quarto files for full lavaan simulations on your own machine or HPC."
+    "This public page does not fit lavaan models. The preview table shows placeholder values drawn around the population parameters so you can see the layout of the output. Use the generated R or Quarto files for real lavaan simulations on your own machine or HPC."
   )
   if (nrow(grid) * reps > 500L) {
     add_message("warning", "The browser preview is intentionally small; keep large designs in the local package app.")
@@ -755,7 +763,7 @@ ui <- page_sidebar(
             tags$li("Click Build lavaan syntax to generate the population and fitted model text."),
             tags$li("Review the model equation and the raw lavaan syntax."),
             tags$li("Set missingness and nonnormality options for the reproducible lavaan code."),
-            tags$li("Click Run SEM preview for a small browser-side preview of SEM-style performance metrics."),
+            tags$li("Click Run SEM preview to see the layout of the results tables. The preview values are placeholders drawn around the population parameters, not lavaan estimates."),
             tags$li("Use the R Code or Quarto Export tabs for the real reproducible lavaan simulation project.")
           )
         ),
@@ -805,7 +813,11 @@ ui <- page_sidebar(
     ),
     nav_panel(
       "Results",
-      card(card_header("SEM preview summary"), tableOutput("summary")),
+      card(
+        card_header("SEM preview summary (placeholder values, no model is fitted)"),
+        tags$p(class = "text-muted", "These numbers illustrate the output format only. They are random draws centered on the population values and must not be reported. Run the exported R code for real estimates."),
+        tableOutput("summary")
+      ),
       card(card_header("APA-style table"), uiOutput("apa_pretty"), tags$hr(), verbatimTextOutput("apa"))
     ),
     nav_panel(
@@ -973,7 +985,7 @@ server <- function(input, output, session) {
     tagList(
       tags$p(tags$strong("Status"), tags$br(), if (is.null(last)) "Idle" else last$status),
       tags$p(tags$strong("Last update"), tags$br(), if (is.null(last)) "No activity yet." else last$time),
-      tags$p(tags$strong("Browser mode"), tags$br(), "Runs in this browser tab only. The generated R and Quarto files run full lavaan simulations locally or on HPC.")
+      tags$p(tags$strong("Browser mode"), tags$br(), "Runs in this browser tab only and does not fit lavaan models. The generated R and Quarto files run full lavaan simulations locally or on HPC.")
     )
   })
 

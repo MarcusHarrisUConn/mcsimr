@@ -10,11 +10,14 @@
 - Corrected the residual covariances of the Bollen political democracy preset, which previously defined a population covariance matrix that was not positive definite, and added the missing `y6 ~~ y8` covariance.
 - Replication seeds are now computed without integer overflow, so designs with several thousand conditions no longer fall back to an unseeded random state. Seeds for smaller designs are unchanged.
 - Simulation functions restore the random number generator state of the calling session.
+- The Shiny app can run studies again. Its input check stopped with "subscript out of bounds" whenever every input was valid, and the OLS mode called a function the package did not export.
+- The Shiny app now writes checkpoints and Quarto exports to a temporary folder by default instead of a path inside the installed package. Set `options(mcsimr.app_output_dir = )` or type a project folder to keep results.
 - `sem_truth_map()` gains a `std_lv` argument and a `free` column, and lists the variances and covariances that lavaan adds automatically.
 
 ### New features
 
 - Added the performance metrics `empirical_se`, `model_se`, `mcse_bias`, and `mcse_coverage` (Morris, White, & Crowther, 2019). They are available through the `metrics` argument and are not part of the defaults.
+- Added `simulation_condition_grid()`, which lists the conditions and condition identifiers of an OLS or SEM design.
 - Added `print()` methods for simulation specifications and study bundles.
 - Parallel runs now reuse one worker cluster for the whole run instead of starting a new cluster for every condition.
 - Every exported function now has its own help page with a described return value and a runnable example.
