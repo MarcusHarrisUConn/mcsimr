@@ -1,4 +1,4 @@
-#' Run a single replication or condition of an OLS simulation
+#' Run a single replication or condition
 #'
 #' Low-level building blocks behind [run_ols_simulation()]. They are exported
 #' so individual replications can be reproduced and inspected, for example
@@ -8,12 +8,14 @@
 #' condition identifier, and the replication identifier. The caller's random
 #' number generator state is restored afterwards.
 #'
-#' @param spec A simulation specification created by [ols_sim_spec()].
+#' @param spec A simulation specification. `run_replication()` needs one
+#'   created by [ols_sim_spec()]. `run_condition()` also accepts one created
+#'   by [sem_sim_spec()].
 #' @param n Sample size for the replication.
 #' @param rep_id Replication identifier.
 #' @param condition_id Condition identifier.
-#' @param condition A one-row data frame taken from the condition grid, with
-#'   the columns `condition_id`, `n`, `predictor_correlation`, and `error_sd`.
+#' @param condition A one-row data frame taken from
+#'   [simulation_condition_grid()].
 #' @param workers Number of local parallel workers.
 #'
 #' @return A data frame with one row per fitted coefficient (and per
@@ -24,10 +26,8 @@
 #' spec <- ols_sim_spec(n = 50, reps = 3, betas = c(0.2, 0))
 #' run_replication(spec, n = 50, rep_id = 1)
 #'
-#' condition <- data.frame(
-#'   condition_id = 1L, n = 50L, predictor_correlation = 0, error_sd = 1
-#' )
-#' run_condition(spec, condition)
+#' grid <- simulation_condition_grid(spec)
+#' run_condition(spec, grid[1, ])
 #' @export
 run_replication <- function(spec, n, rep_id, condition_id = 1L) {
   validate_ols_spec(spec)
@@ -88,7 +88,7 @@ run_replication <- function(spec, n, rep_id, condition_id = 1L) {
 #' @rdname run_replication
 #' @export
 run_condition <- function(spec, condition, workers = 1L) {
-  validate_ols_spec(spec)
+  if (is_sem_spec(spec)) validate_sem_spec(spec) else validate_ols_spec(spec)
   run_condition_replications(spec, condition, workers = workers)
 }
 

@@ -3,14 +3,16 @@
 \name{run_replication}
 \alias{run_replication}
 \alias{run_condition}
-\title{Run a single replication or condition of an OLS simulation}
+\title{Run a single replication or condition}
 \usage{
 run_replication(spec, n, rep_id, condition_id = 1L)
 
 run_condition(spec, condition, workers = 1L)
 }
 \arguments{
-\item{spec}{A simulation specification created by \code{\link[=ols_sim_spec]{ols_sim_spec()}}.}
+\item{spec}{A simulation specification. \code{run_replication()} needs one
+created by \code{\link[=ols_sim_spec]{ols_sim_spec()}}. \code{run_condition()} also accepts one created
+by \code{\link[=sem_sim_spec]{sem_sim_spec()}}.}
 
 \item{n}{Sample size for the replication.}
 
@@ -18,8 +20,8 @@ run_condition(spec, condition, workers = 1L)
 
 \item{condition_id}{Condition identifier.}
 
-\item{condition}{A one-row data frame taken from the condition grid, with
-the columns \code{condition_id}, \code{n}, \code{predictor_correlation}, and \code{error_sd}.}
+\item{condition}{A one-row data frame taken from
+\code{\link[=simulation_condition_grid]{simulation_condition_grid()}}.}
 
 \item{workers}{Number of local parallel workers.}
 }
@@ -42,8 +44,6 @@ number generator state is restored afterwards.
 spec <- ols_sim_spec(n = 50, reps = 3, betas = c(0.2, 0))
 run_replication(spec, n = 50, rep_id = 1)
 
-condition <- data.frame(
-  condition_id = 1L, n = 50L, predictor_correlation = 0, error_sd = 1
-)
-run_condition(spec, condition)
+grid <- simulation_condition_grid(spec)
+run_condition(spec, grid[1, ])
 }

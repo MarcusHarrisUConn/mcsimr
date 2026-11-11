@@ -162,3 +162,57 @@ test_that("SEM presets recover their population values in large samples", {
     expect_gt(summary$mean_cfi[[1L]], 0.99)
   }
 })
+
+test_that("measurement equations put the indicator on the left", {
+  eq <- sem_model_latex("f =~ 0.7*y1 + y2\nf ~~ 1*f\ny1 ~~ 0.51*y1\ny1 ~~ y2")
+  expect_identical(eq[[1L]], "y1 = 0.7 f + \\varepsilon_{y1}")
+  expect_identical(eq[[2L]], "y2 = \\lambda_{y2,f} f + \\varepsilon_{y2}")
+  expect_true("\\mathrm{Var}(f) = 1" %in% eq)
+  expect_true("\\mathrm{Var}(\\varepsilon_{y1}) = 0.51" %in% eq)
+  expect_true("\\mathrm{Cov}(\\varepsilon_{y1}, \\varepsilon_{y2}) = \\theta_{y1,y2}" %in% eq)
+})
+
+test_that("equations collect loadings, regressions and intercepts by outcome", {
+  eq <- sem_model_latex("f =~ y1 + y2\ng =~ y2 + y3\ng ~ b*f + -0.3*x + 0*z\ng ~ 0.5*1")
+  expect_true("y2 = \\lambda_{y2,f} f + \\lambda_{y2,g} g + \\varepsilon_{y2}" %in% eq)
+  expect_true("g = 0.5 + b f - 0.3 x + \\zeta_{g}" %in% eq)
+})
+
+test_that("equations follow the identification scale of the specification", {
+  model <- "f =~ y1 + y2 + y3"
+  expect_identical(
+    sem_model_latex(model, std_lv = FALSE)[[1L]],
+    "y1 = f + \\varepsilon_{y1}"
+  )
+  expect_true("\\mathrm{Var}(f) = 1" %in% sem_model_latex(model, std_lv = TRUE))
+  expect_false(any(grepl("Var", sem_model_latex(model))))
+
+  growth <- sem_model_preset("latent_growth")
+  spec <- sem_sim_spec(growth$population_model, growth$fitted_model,
+                       n = 100, reps = 2, std_lv = growth$std_lv)
+  expect_true("y3 = i + 2 s + \\varepsilon_{y3}" %in% spec_equations(spec))
+})
+
+test_that("equations escape names and survive unparseable syntax", {
+  expect_identical(
+    sem_model_latex("out_1 ~ pred_1")[[1L]],
+    "out\\_1 = \\beta_{out\\_1,pred\\_1} pred\\_1 + \\varepsilon_{out\\_1}"
+  )
+  expect_identical(sem_model_latex(""), character())
+  bad <- sem_model_latex("f =~ =~ y1")
+  expect_length(bad, 1L)
+  expect_match(bad, "^\\\\texttt\\{")
+})
+
+test_that("run_condition accepts both study types", {
+  ols <- ols_sim_spec(n = 40, reps = 3, betas = c(0.2, 0), seed = 2)
+  out <- run_condition(ols, simulation_condition_grid(ols)[1, ])
+  expect_identical(sort(unique(out$rep_id)), 1:3)
+
+  skip_if_not_installed("lavaan")
+  preset <- sem_model_preset("one_factor_cfa")
+  sem <- sem_sim_spec(preset$population_model, preset$fitted_model,
+                      n = 150, reps = 2, std_lv = preset$std_lv, seed = 2)
+  out <- run_condition(sem, simulation_condition_grid(sem)[1, ])
+  expect_identical(sort(unique(out$rep_id)), 1:2)
+})

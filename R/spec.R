@@ -379,7 +379,7 @@ sem_sim_spec <- function(population_model,
     alpha = as.numeric(alpha),
     seed = as.integer(seed),
     metrics = as.character(metrics),
-    equations_latex = sem_model_latex(fitted_model),
+    equations_latex = sem_model_latex(fitted_model, std_lv = isTRUE(std_lv)),
     created_at = as.character(Sys.time())
   )
 

@@ -5,29 +5,48 @@
 \alias{spec_equations}
 \title{Convert model syntax to LaTeX equations}
 \usage{
-sem_model_latex(model)
+sem_model_latex(model, std_lv = NULL)
 
 spec_equations(spec)
 }
 \arguments{
 \item{model}{lavaan model syntax as a single string.}
 
+\item{std_lv}{How the latent scale is identified. \code{NULL}, the default,
+shows the syntax as written. \code{TRUE} adds the latent variances that are
+fixed to 1, and \code{FALSE} fixes the first loading of each factor to 1, as
+lavaan does when the model is fitted. Specifications created by
+\code{\link[=sem_sim_spec]{sem_sim_spec()}} store equations that use their own \code{std_lv} setting.}
+
 \item{spec}{A simulation specification created by \code{\link[=ols_sim_spec]{ols_sim_spec()}} or
 \code{\link[=sem_sim_spec]{sem_sim_spec()}}.}
 }
 \value{
-A character vector of LaTeX equation strings, one per model
-statement.
+A character vector of LaTeX equation strings without math
+delimiters. Syntax that lavaan cannot parse is returned line by line as
+\verb{\\texttt\{\}} text so that report generation does not fail.
 }
 \description{
-\code{sem_model_latex()} converts lavaan model syntax into simple LaTeX
-equations for reports. \code{spec_equations()} returns the equations for the
-fitted model of any simulation specification. The conversion is a
-line-by-line convenience for measurement (\verb{=~}), regression (\code{~}), and
-covariance (\verb{~~}) statements; it is not a full lavaan parser.
+\code{sem_model_latex()} converts lavaan model syntax into LaTeX equations for
+reports. \code{spec_equations()} returns the equations for the fitted model of
+any simulation specification.
+}
+\details{
+The model is parsed with lavaan, and one equation is written for every
+dependent variable. An indicator in a measurement statement (\verb{=~}) is
+written as a function of its factors, so \code{f =~ y1 + y2} gives
+\eqn{y1 = \lambda_{y1,f} f + \varepsilon_{y1}} and a matching equation for
+\code{y2}. Regressions (\code{~}) and intercepts (\code{~1}) on the same variable are
+collected into the same equation. Variances and covariances (\verb{~~}) follow
+as separate statements, and they refer to the residual when the variable
+is a dependent variable. Fixed numeric values are printed as numbers and
+free parameters as symbols. Only statements written in the syntax are
+shown, so variances that lavaan adds automatically do not appear.
 }
 \examples{
 sem_model_latex("f =~ y1 + y2 + y3\nf ~ x")
+sem_model_latex("f =~ 0.7*y1 + 0.8*y2\nf ~~ 1*f\ny1 ~~ 0.51*y1")
+sem_model_latex("f =~ y1 + y2 + y3", std_lv = FALSE)
 
 spec <- ols_sim_spec(n = 50, reps = 5, betas = c(0.2, 0.3))
 spec_equations(spec)

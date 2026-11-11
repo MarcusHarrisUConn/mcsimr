@@ -10,6 +10,8 @@
 - Corrected the residual covariances of the Bollen political democracy preset, which previously defined a population covariance matrix that was not positive definite, and added the missing `y6 ~~ y8` covariance.
 - Replication seeds are now computed without integer overflow, so designs with several thousand conditions no longer fall back to an unseeded random state. Seeds for smaller designs are unchanged.
 - Simulation functions restore the random number generator state of the calling session.
+- `sem_model_latex()` now writes correct equations. A measurement statement such as `f =~ y1 + y2` was printed as `f = y1 + y2`, with the factor as the outcome. Each indicator now gets its own equation, regressions and intercepts on the same variable are combined, variances and covariances are written as statements about the residual where that applies, and underscores are escaped correctly. The new `std_lv` argument shows the identification constraint, and specifications store equations that match their own setting.
+- `run_condition()` now accepts SEM specifications as its help page implied.
 - The Shiny app can run studies again. Its input check stopped with "subscript out of bounds" whenever every input was valid, and the OLS mode called a function the package did not export.
 - The Shiny app now writes checkpoints and Quarto exports to a temporary folder by default instead of a path inside the installed package. Set `options(mcsimr.app_output_dir = )` or type a project folder to keep results.
 - `sem_truth_map()` gains a `std_lv` argument and a `free` column, and lists the variances and covariances that lavaan adds automatically.

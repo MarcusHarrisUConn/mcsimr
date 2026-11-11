@@ -2,7 +2,7 @@ library(shiny)
 library(bslib)
 
 parse_numeric <- function(x) {
-  as.numeric(trimws(strsplit(x, ",", fixed = TRUE)[[1]]))
+  as.numeric(trimws(strsplit(as.character(x), ",", fixed = TRUE)[[1]]))
 }
 
 app_css <- "
@@ -249,23 +249,74 @@ sem_model_latex <- function(model) {
   lines <- trimws(unlist(strsplit(model, "\n", fixed = TRUE)))
   lines <- lines[nzchar(lines)]
   lines <- lines[!grepl("^#", lines)]
-  out <- character()
+  latex_name <- function(x) gsub("_", "\\_", x, fixed = TRUE)
+  split_term <- function(term) {
+    pieces <- trimws(strsplit(term, "*", fixed = TRUE)[[1]])
+    value <- if (length(pieces) == 2) suppressWarnings(as.numeric(pieces[1])) else NA_real_
+    list(value = value, name = latex_name(pieces[length(pieces)]))
+  }
+  rhs_terms <- function(x) {
+    terms <- trimws(unlist(strsplit(x, "+", fixed = TRUE)))
+    lapply(terms[nzchar(terms)], split_term)
+  }
+  latent <- latex_name(trimws(sub("=~.*$", "", grep("=~", lines, fixed = TRUE, value = TRUE))))
+  # Right-hand sides are collected per outcome, so an indicator that loads on
+  # two factors gets one equation.
+  outcomes <- list()
+  add_term <- function(outcome, text) {
+    outcomes[[outcome]] <<- c(outcomes[[outcome]], text)
+  }
+  coefficient <- function(value, symbol, variable) {
+    if (is.na(value)) {
+      paste(symbol, variable)
+    } else if (value == 0) {
+      NULL
+    } else if (value == 1) {
+      variable
+    } else {
+      paste(format(value, trim = TRUE), variable)
+    }
+  }
+  moments <- character()
+
   for (line in lines) {
     if (grepl("=~", line, fixed = TRUE)) {
       parts <- strsplit(line, "=~", fixed = TRUE)[[1]]
-      lhs <- trimws(parts[1])
-      rhs_terms <- trimws(unlist(strsplit(parts[2], "+", fixed = TRUE)))
-      rhs <- paste0("\\lambda_{", seq_along(rhs_terms), "}", gsub(".*[*]", "", rhs_terms), collapse = " + ")
-      out <- c(out, paste0(lhs, " = ", rhs))
+      factor <- latex_name(trimws(parts[1]))
+      for (term in rhs_terms(parts[2])) {
+        add_term(term$name, coefficient(term$value, paste0("\\lambda_{", term$name, ",", factor, "}"), factor))
+      }
     } else if (grepl("~~", line, fixed = TRUE)) {
-      parts <- trimws(strsplit(line, "~~", fixed = TRUE)[[1]])
-      out <- c(out, paste0("\\mathrm{Cov}(", parts[1], ", ", parts[2], ")"))
+      parts <- strsplit(line, "~~", fixed = TRUE)[[1]]
+      left <- latex_name(trimws(parts[1]))
+      right <- split_term(parts[2])
+      moments <- c(moments, list(list(left = left, right = right$name, value = right$value)))
     } else if (grepl("~", line, fixed = TRUE)) {
       parts <- strsplit(line, "~", fixed = TRUE)[[1]]
-      out <- c(out, paste0(trimws(parts[1]), " = ", strip_numeric_multipliers(parts[2]), " + \\varepsilon"))
+      outcome <- latex_name(trimws(parts[1]))
+      for (term in rhs_terms(parts[2])) {
+        add_term(outcome, coefficient(term$value, paste0("\\beta_{", outcome, ",", term$name, "}"), term$name))
+      }
     }
   }
-  out
+
+  residual <- function(variable) {
+    paste0(if (variable %in% latent) "\\zeta" else "\\varepsilon", "_{", variable, "}")
+  }
+  equations <- vapply(names(outcomes), function(outcome) {
+    paste0(outcome, " = ", paste(c(outcomes[[outcome]], residual(outcome)), collapse = " + "))
+  }, character(1))
+  shown <- function(variable) if (variable %in% names(outcomes)) residual(variable) else variable
+  statements <- vapply(moments, function(m) {
+    left <- if (identical(m$left, m$right)) {
+      paste0("\\mathrm{Var}(", shown(m$left), ")")
+    } else {
+      paste0("\\mathrm{Cov}(", shown(m$left), ", ", shown(m$right), ")")
+    }
+    symbol <- paste0(if (m$left %in% latent || m$right %in% latent) "\\psi" else "\\theta", "_{", m$left, ",", m$right, "}")
+    paste0(left, " = ", if (is.na(m$value)) symbol else format(m$value, trim = TRUE))
+  }, character(1))
+  unname(c(equations, statements))
 }
 
 make_predictor_cov <- function(p, rho) {
