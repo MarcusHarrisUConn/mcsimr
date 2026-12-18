@@ -6,19 +6,26 @@ Authors@R:
            role = c("aut", "cre", "cph"))
 Description: Tools for planning, running, and reporting Monte Carlo
     simulation studies of statistical models. Simulation designs are stored
-    as explicit specification objects for ordinary least squares regression
-    and for structural equation models fitted with 'lavaan' (Rosseel, 2012,
-    <doi:10.18637/jss.v048.i02>), including crossed conditions for sample
-    size, estimator, population parameters, missing-data mechanisms,
-    nonnormality, model misspecification, and multiple groups. Runs can use
-    parallel workers, resume from checkpoints, and be split into shards for
-    high-performance computing clusters, and give identical results for any
-    number of workers. Results are summarized with the performance measures
-    and Monte Carlo standard errors described by Morris, White, and Crowther
-    (2019) <doi:10.1002/sim.8086>, and can be exported as formatted tables,
-    figures, methods text, reproducibility manifests, and rerunnable
-    'Quarto' projects. A 'shiny' application provides a graphical interface
-    to the same workflow.
+    as explicit specification objects for ordinary least squares regression,
+    continuous and ordinal structural equation models fitted with 'lavaan'
+    as described by Rosseel (2012) <doi:10.18637/jss.v048.i02>, and
+    user-defined R models including paired multi-model comparisons (with
+    built-in templates for item response theory versus structural equation
+    modeling, mixture models versus machine learning classification,
+    reliability estimation, multilevel variance decomposition,
+    location-scale regression, and ordinal logistic regression). Structural
+    equation specifications support crossed and coupled conditions for
+    sample size, competing fitted models, estimator, ordered categories,
+    population parameters, missing-data mechanisms, nonnormality, model
+    misspecification, and multiple groups. Runs can use parallel workers,
+    resume from checkpoints, and be split into shards for high-performance
+    computing clusters, giving identical results for any number of workers.
+    Results are summarized with the performance measures, replication
+    planning, and Monte Carlo standard errors described by Morris, White,
+    and Crowther (2019) <doi:10.1002/sim.8086>. Results can be exported as
+    formatted tables, figures, methods text, standalone R scripts,
+    reproducibility manifests, and rerunnable 'Quarto' projects. A 'shiny'
+    application provides a graphical interface to the same workflow.
 License: MIT + file LICENSE
 URL: https://marcusharrisphd.com/mcsimr/,
     https://github.com/MarcusHarrisUConn/mcsimr
@@ -43,7 +50,6 @@ Suggests:
     rmarkdown,
     shiny,
     targets,
-    tarchetypes,
     testthat (>= 3.0.0)
 VignetteBuilder: knitr
 Config/testthat/edition: 3

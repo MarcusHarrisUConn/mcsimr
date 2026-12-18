@@ -14,8 +14,11 @@
 #' cat(simulation_methods_text(spec))
 #' @export
 simulation_methods_text <- function(spec) {
-  if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
+  if (is_sem_spec(spec)) {
     return(sem_methods_text(spec))
+  }
+  if (is_custom_spec(spec)) {
+    return(custom_methods_text(spec))
   }
   ols_methods_text(spec)
 }
@@ -40,6 +43,27 @@ sem_methods_text <- function(spec) {
   } else {
     ""
   }
+  ordered_text <- if (!is.null(spec$ordered)) {
+    cat_desc <- if (!is.null(spec$ordered_thresholds)) {
+      paste0(length(spec$ordered_thresholds) + 1L, " ordered categories defined by explicit thresholds")
+    } else if (!is.null(spec$ordered_categories)) {
+      paste0(spec$ordered_categories, " ordered categories")
+    } else {
+      "ordered categorical indicators"
+    }
+    paste0(" Observed indicators were analyzed as ordinal (", cat_desc, ").")
+  } else {
+    ""
+  }
+  models_text <- if (!is.null(spec$fitted_models) && length(spec$fitted_models) > 1L) {
+    paste0(
+      " Competing fitted models compared on paired simulated data sets: ",
+      paste(names(spec$fitted_models), collapse = ", "),
+      "."
+    )
+  } else {
+    ""
+  }
   misspec_text <- if (!identical(spec$misspecification, "none")) {
     paste0(" The fitted model intentionally used the `", spec$misspecification, "` misspecification preset.")
   } else {
@@ -55,8 +79,46 @@ sem_methods_text <- function(spec) {
     "The design contained ", nrow(grid), " condition(s), with ", spec$reps,
     " replication(s) per condition. Missing data were handled in lavaan with `", spec$missing,
     "`, and latent variables were fit with `std.lv = ", spec$std_lv, "`.",
+    models_text,
+    ordered_text,
     group_text,
     misspec_text,
+    " The base random seed was ", spec$seed, "."
+  )
+}
+
+custom_methods_text <- function(spec) {
+  validate_custom_spec(spec)
+  grid <- custom_condition_grid(spec)
+  factor_desc <- vapply(spec$condition_cols, function(col) {
+    vals <- unique(grid[[col]])
+    paste0(col, " (", paste(vals, collapse = ", "), ")")
+  }, character(1L))
+  methods_text <- if (!is.null(spec$method_names) && length(spec$method_names) > 1L) {
+    paste0(" Competing analysis methods (", paste(spec$method_names, collapse = ", "), ") were fitted to paired simulated data sets.")
+  } else {
+    ""
+  }
+  pkg_text <- if (length(spec$packages)) {
+    paste0(" Analysis depended on package(s): ", paste(spec$packages, collapse = ", "), ".")
+  } else {
+    ""
+  }
+  min_n_val <- if (!is.null(spec$n) && length(spec$n)) suppressWarnings(min(spec$n, na.rm = TRUE)) else NA_real_
+  rep_phrase <- if (identical(as.integer(spec$reps), 1L) && is.finite(min_n_val) && min_n_val >= 10000) {
+    "each evaluated on a single large pseudo-population draw (1 sample; no repeated-sample replications)"
+  } else if (identical(as.integer(spec$reps), 1L) && is.finite(min_n_val) && min_n_val >= 500) {
+    "each evaluated on a single population draw (1 sample; no repeated-sample replications)"
+  } else {
+    paste0("with ", spec$reps, " replication(s) per condition")
+  }
+  paste0(
+    "A Monte Carlo simulation study was specified for a ", spec$model_label, ". ",
+    "The design manipulated ", paste(factor_desc, collapse = "; "), ". ",
+    "The design contained ", nrow(grid), " condition(s), ", rep_phrase,
+    " and nominal significance level alpha = ", spec$alpha, ".",
+    methods_text,
+    pkg_text,
     " The base random seed was ", spec$seed, "."
   )
 }

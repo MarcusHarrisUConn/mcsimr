@@ -31,7 +31,8 @@ test_that("results do not depend on which conditions are run together", {
 
   expected <- all_conditions[all_conditions$condition_id == 2, ]
   rownames(expected) <- NULL
-  expect_equal(only_second, expected)
+  cmp_cols <- setdiff(names(expected), "runtime_sec")
+  expect_equal(only_second[, cmp_cols, drop = FALSE], expected[, cmp_cols, drop = FALSE])
 })
 
 test_that("invalid worker counts are rejected", {

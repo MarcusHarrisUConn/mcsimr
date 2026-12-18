@@ -2,7 +2,10 @@ library(shiny)
 library(bslib)
 
 parse_numeric <- function(x) {
-  as.numeric(trimws(strsplit(as.character(x), ",", fixed = TRUE)[[1]]))
+  vals <- trimws(unlist(strsplit(as.character(x), ",", fixed = TRUE)))
+  vals <- vals[nzchar(vals)]
+  nums <- suppressWarnings(as.numeric(vals))
+  nums[is.finite(nums)]
 }
 
 app_css <- "
@@ -193,7 +196,7 @@ r_character_vector_or_null <- function(x) {
   if (is.null(x) || !length(x)) {
     return("NULL")
   }
-  paste0("c(", paste(sprintf('"%s"', x), collapse = ", "), ")")
+  deparse1(as.character(x))
 }
 
 parse_named_lines <- function(x) {
@@ -461,7 +464,7 @@ sem_preview_summary <- function(population_model, n_values, reps, alpha, seed) {
     do.call(rbind, lapply(seq_len(nrow(truth)), function(j) {
       true <- truth$true_value[j]
       estimates <- stats::rnorm(reps, mean = true, sd = 0.38 / sqrt(condition$n))
-      se <- stats::sd(estimates)
+      se <- if (length(estimates) > 1L) stats::sd(estimates) else 0.38 / sqrt(condition$n)
       conf_low <- estimates - stats::qnorm(1 - alpha / 2) * se
       conf_high <- estimates + stats::qnorm(1 - alpha / 2) * se
       rejection <- abs(estimates / se) > stats::qnorm(1 - alpha / 2)
@@ -620,7 +623,7 @@ quarto_files <- function(population_model, fitted_model, n, reps, seed,
       "  estimator = 'ML',",
       "  missing = %s,",
       "  missing_rate = c(%s),",
-      "  missing_mechanism = c(%s),",
+      "  missing_mechanism = %s,",
       "  missing_targets = %s,",
       "  missing_driver = %s,",
       "  missing_slope = %s,",
@@ -649,13 +652,13 @@ quarto_files <- function(population_model, fitted_model, n, reps, seed,
       "save_publication_plots(summary, diagnostics, 'results/publication-figures')",
       sep = "\n"
     ),
-    deparse(population_model),
-    deparse(fitted_model),
+    deparse1(population_model),
+    deparse1(fitted_model),
     paste(parse_numeric(n), collapse = ", "),
     reps,
-    deparse(missing_method),
+    deparse1(missing_method),
     paste(parse_numeric(missing_rate), collapse = ", "),
-    paste(sprintf('"%s"', parse_character(missing_mechanism)), collapse = ", "),
+    deparse1(parse_character(missing_mechanism)),
     r_character_vector_or_null(parse_optional_character(missing_targets)),
     r_character_vector_or_null(parse_optional_character(missing_driver)),
     missing_slope,
@@ -764,7 +767,7 @@ quarto_files <- function(population_model, fitted_model, n, reps, seed,
       "",
       "```{r}",
       "files <- list.files('results/publication-figures', pattern = '[.]png$', full.names = TRUE)",
-      "knitr::include_graphics(files)",
+      "if (length(files)) knitr::include_graphics(files)",
       "```",
       sep = "\n"
     ),
@@ -790,7 +793,7 @@ quarto_files <- function(population_model, fitted_model, n, reps, seed,
 
 ui <- page_sidebar(
   title = "mcsimr live demo",
-  theme = bs_theme(version = 5, bootswatch = "flatly", primary = "#7A0610"),
+  theme = bs_theme(version = 5, preset = "flatly", primary = "#7A0610"),
   tags$head(tags$style(HTML(app_css)), tags$script(HTML(app_script))),
   sidebar = sidebar(
     width = 340,
@@ -895,7 +898,7 @@ ui <- page_sidebar(
       layout_columns(
         col_widths = c(3, 9),
         card(card_header("Plot controls"), selectInput("plot_metric", "Metric", c("bias", "rmse", "coverage", "power", "type_i_error"))),
-        card(card_header("Metric plot"), plotOutput("metric_plot", height = "520px"))
+        card(full_screen = TRUE, card_header("Metric plot"), plotOutput("metric_plot", height = "520px"))
       )
     ),
     nav_panel(
@@ -959,13 +962,26 @@ server <- function(input, output, session) {
     })
   })
 
+  cached_equations <- reactive({
+    sem_model_latex(input$fitted_model)
+  })
+
+  cached_quarto_files <- reactive({
+    quarto_files(
+      input$population_model, input$fitted_model, input$n, input$reps, input$seed,
+      input$missing_method, input$missing_rate, input$missing_mechanism,
+      input$missing_targets, input$missing_driver, input$missing_slope,
+      input$skewness, input$kurtosis
+    )
+  })
+
   output$equations <- renderUI({
-    eqs <- sem_model_latex(input$fitted_model)
+    eqs <- cached_equations()
     tagList(lapply(eqs, function(eq) withMathJax(sprintf("$$%s$$", eq))))
   })
 
   output$equations_raw <- renderText({
-    paste(sem_model_latex(input$fitted_model), collapse = "\n")
+    paste(cached_equations(), collapse = "\n")
   })
 
   output$apa <- renderText({
@@ -1041,35 +1057,17 @@ server <- function(input, output, session) {
   })
 
   output$code <- renderText({
-    quarto_files(
-      input$population_model, input$fitted_model, input$n, input$reps, input$seed,
-      input$missing_method, input$missing_rate, input$missing_mechanism,
-      input$missing_targets, input$missing_driver, input$missing_slope,
-      input$skewness, input$kurtosis
-    )[["run.R"]]
+    cached_quarto_files()[["run.R"]]
   })
 
   output$quarto_preview <- renderText({
-    quarto_files(
-      input$population_model, input$fitted_model, input$n, input$reps, input$seed,
-      input$missing_method, input$missing_rate, input$missing_mechanism,
-      input$missing_targets, input$missing_driver, input$missing_slope,
-      input$skewness, input$kurtosis
-    )[[input$quarto_file]]
+    cached_quarto_files()[[input$quarto_file]]
   })
 
   output$download_quarto_file <- downloadHandler(
     filename = function() basename(input$quarto_file),
     content = function(file) {
-      writeLines(
-        quarto_files(
-          input$population_model, input$fitted_model, input$n, input$reps, input$seed,
-          input$missing_method, input$missing_rate, input$missing_mechanism,
-          input$missing_targets, input$missing_driver, input$missing_slope,
-          input$skewness, input$kurtosis
-        )[[input$quarto_file]],
-        file
-      )
+      writeLines(cached_quarto_files()[[input$quarto_file]], file)
     }
   )
 
@@ -1078,20 +1076,17 @@ server <- function(input, output, session) {
     content = function(file) {
       tmp <- tempfile("mcsimr-quarto")
       dir.create(tmp)
-      files <- quarto_files(
-        input$population_model, input$fitted_model, input$n, input$reps, input$seed,
-        input$missing_method, input$missing_rate, input$missing_mechanism,
-        input$missing_targets, input$missing_driver, input$missing_slope,
-        input$skewness, input$kurtosis
-      )
+      on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+      files <- cached_quarto_files()
       for (nm in names(files)) {
         target <- file.path(tmp, nm)
         dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
         writeLines(files[[nm]], target)
       }
+      dest <- normalizePath(file, winslash = "/", mustWork = FALSE)
       old <- setwd(tmp)
       on.exit(setwd(old), add = TRUE)
-      utils::zip(file, list.files(".", recursive = TRUE))
+      utils::zip(dest, list.files(".", recursive = TRUE))
     }
   )
 }

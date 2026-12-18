@@ -15,8 +15,80 @@
 #' available_cores(reserve = 2)
 #' @export
 available_cores <- function(reserve = 1L) {
+  if (!is.numeric(reserve) || length(reserve) != 1L || !is.finite(reserve) ||
+      reserve < 0 || abs(reserve - round(reserve)) > 1e-8) {
+    stop("`reserve` must be a single non-negative whole number.", call. = FALSE)
+  }
   cores <- parallelly::availableCores()
-  max(1L, as.integer(cores[[1L]]) - as.integer(reserve)[1L])
+  max(1L, as.integer(cores[[1L]]) - as.integer(round(reserve)))
+}
+
+has_text <- function(x) {
+  !is.null(x) && length(x) == 1L && !is.na(x) && nzchar(trimws(as.character(x)))
+}
+
+validate_scalar_string <- function(x, name, allow_empty = FALSE) {
+  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+    stop("`", name, "` must be a single character string.", call. = FALSE)
+  }
+  if (!allow_empty && !nzchar(trimws(x))) {
+    stop("`", name, "` must be a non-empty character string.", call. = FALSE)
+  }
+  x
+}
+
+validate_whole_numbers <- function(x, name, min_value = 1L, scalar = FALSE) {
+  if (!is.numeric(x) || length(x) == 0L || any(!is.finite(x))) {
+    stop("`", name, "` must contain finite numbers.", call. = FALSE)
+  }
+  if (scalar && length(x) != 1L) {
+    stop("`", name, "` must be a single whole number.", call. = FALSE)
+  }
+  if (any(x < min_value) || any(abs(x - round(x)) > 1e-8)) {
+    stop("`", name, "` must contain whole numbers >= ", min_value, ".", call. = FALSE)
+  }
+  if (any(abs(x) > .Machine$integer.max)) {
+    stop("`", name, "` exceeds R's maximum integer value.", call. = FALSE)
+  }
+  as.integer(round(x))
+}
+
+validate_finite_numeric <- function(x, name, scalar = FALSE,
+                                    lower = -Inf, upper = Inf,
+                                    lower_open = FALSE, upper_open = FALSE) {
+  if (!is.numeric(x) || length(x) == 0L || any(!is.finite(x))) {
+    stop("`", name, "` must contain finite numbers.", call. = FALSE)
+  }
+  if (scalar && length(x) != 1L) {
+    stop("`", name, "` must be a single finite number.", call. = FALSE)
+  }
+  too_low <- if (lower_open) any(x <= lower) else any(x < lower)
+  if (too_low) {
+    op <- if (lower_open) ">" else ">="
+    stop("`", name, "` must be ", op, " ", lower, ".", call. = FALSE)
+  }
+  too_high <- if (upper_open) any(x >= upper) else any(x > upper)
+  if (too_high) {
+    op <- if (upper_open) "<" else "<="
+    stop("`", name, "` must be ", op, " ", upper, ".", call. = FALSE)
+  }
+  as.numeric(x)
+}
+
+validate_metrics <- function(metrics, model) {
+  if (!is.character(metrics) || length(metrics) == 0L || any(is.na(metrics)) || any(!nzchar(trimws(metrics)))) {
+    stop("`metrics` must be a non-empty character vector of metric names.", call. = FALSE)
+  }
+  allowed <- metric_catalog(model)$metric
+  unknown <- setdiff(metrics, allowed)
+  if (length(unknown)) {
+    stop(
+      "Unknown ", toupper(model), " metric(s): ", paste(unknown, collapse = ", "),
+      ". See metric_catalog(\"", model, "\").",
+      call. = FALSE
+    )
+  }
+  unique(as.character(metrics))
 }
 
 #' Default rationale text for simulation specifications
@@ -26,41 +98,51 @@ available_cores <- function(reserve = 1L) {
 #' study-specific reasoning before treating a study as final, because the
 #' rationale is carried into the reporting checklist and the exported reports.
 #'
-#' @param model Simulation model family, either `"ols"` or `"sem"`.
+#' @param model Simulation model family: `"ols"`, `"sem"`, or `"custom"`.
 #'
 #' @return A character string of length one.
 #'
-#' @seealso [ols_sim_spec()], [sem_sim_spec()], [publication_checklist()]
+#' @seealso [ols_sim_spec()], [sem_sim_spec()], [custom_sim_spec()],
+#'   [publication_checklist()]
 #'
 #' @examples
 #' default_design_rationale("ols")
 #' default_metric_rationale("sem")
-#' default_interpretation_plan("sem")
+#' default_interpretation_plan("custom")
 #' @export
-default_design_rationale <- function(model = c("ols", "sem")) {
+default_design_rationale <- function(model = c("ols", "sem", "custom")) {
   model <- match.arg(model)
   if (identical(model, "sem")) {
     return("Sample size, estimator, missingness, nonnormality, and parameter conditions were selected to evaluate SEM performance across theoretically relevant design scenarios.")
+  }
+  if (identical(model, "custom")) {
+    return("Manipulated condition factors and levels were selected to span theoretically and practically relevant scenarios for the custom data-generating and analysis models.")
   }
   "Sample size, predictor correlation, and residual SD conditions were selected to evaluate estimator performance across realistic design scenarios."
 }
 
 #' @rdname default_design_rationale
 #' @export
-default_metric_rationale <- function(model = c("ols", "sem")) {
+default_metric_rationale <- function(model = c("ols", "sem", "custom")) {
   model <- match.arg(model)
   if (identical(model, "sem")) {
     return("Bias, precision, coverage, convergence, improper solutions, and fit indices summarize parameter recovery and model performance.")
+  }
+  if (identical(model, "custom")) {
+    return("Bias, precision (RMSE and empirical SE), interval coverage, rejection behavior, Monte Carlo standard errors, and convergence summarize estimator performance.")
   }
   "Bias, precision, coverage, rejection behavior, and convergence summarize parameter recovery and inferential performance."
 }
 
 #' @rdname default_design_rationale
 #' @export
-default_interpretation_plan <- function(model = c("ols", "sem")) {
+default_interpretation_plan <- function(model = c("ols", "sem", "custom")) {
   model <- match.arg(model)
   if (identical(model, "sem")) {
     return("Interpret results by condition, emphasizing whether conclusions are robust across sample size, missingness, nonnormality, and parameter values.")
+  }
+  if (identical(model, "custom")) {
+    return("Interpret performance metrics across crossed design factors, distinguishing finite-sample bias, precision, and inferential calibration.")
   }
   "Interpret results by comparing performance metrics across conditions and tying patterns back to the research question."
 }
@@ -139,12 +221,21 @@ ols_sim_spec <- function(n = c(100, 250, 500),
                          interpretation_plan = default_interpretation_plan("ols"),
                          readiness_mode = c("teaching", "publication")) {
   readiness_mode <- match.arg(readiness_mode)
-  stopifnot(length(n) >= 1L, all(n > 1L))
-  stopifnot(length(betas) >= 1L)
-  stopifnot(reps >= 1L)
-  stopifnot(all(error_sd > 0))
-  stopifnot(alpha > 0, alpha < 1)
-  stopifnot(all(predictor_correlation > -1), all(predictor_correlation < 1))
+  n <- validate_whole_numbers(n, "n", min_value = 2L)
+  reps <- validate_whole_numbers(reps, "reps", min_value = 1L, scalar = TRUE)
+  betas <- validate_finite_numeric(betas, "betas")
+  intercept <- validate_finite_numeric(intercept, "intercept", scalar = TRUE)
+  predictor_correlation <- validate_finite_numeric(
+    predictor_correlation, "predictor_correlation",
+    lower = -1, upper = 1, lower_open = TRUE, upper_open = TRUE
+  )
+  error_sd <- validate_finite_numeric(error_sd, "error_sd", lower = 0, lower_open = TRUE)
+  alpha <- validate_finite_numeric(
+    alpha, "alpha", scalar = TRUE,
+    lower = 0, upper = 1, lower_open = TRUE, upper_open = TRUE
+  )
+  seed <- validate_whole_numbers(seed, "seed", min_value = -.Machine$integer.max, scalar = TRUE)
+  metrics <- validate_metrics(metrics, "ols")
   if (length(betas) > 1L && any(predictor_correlation <= -1 / (length(betas) - 1L))) {
     stop(
       "`predictor_correlation` is too negative for an equicorrelation predictor matrix.",
@@ -153,26 +244,34 @@ ols_sim_spec <- function(n = c(100, 250, 500),
   }
   if (is.null(fitted_formula)) {
     fitted_formula <- paste("y ~", paste(paste0("x", seq_along(betas)), collapse = " + "))
+  } else {
+    fitted_formula <- validate_scalar_string(fitted_formula, "fitted_formula")
+    tryCatch(
+      stats::as.formula(fitted_formula),
+      error = function(e) {
+        stop("`fitted_formula` is not a valid R model formula: ", conditionMessage(e), call. = FALSE)
+      }
+    )
   }
 
   spec <- list(
     type = "ols",
-    study_name = study_name,
-    research_question = research_question,
-    design_rationale = as.character(design_rationale),
-    metric_rationale = as.character(metric_rationale),
-    interpretation_plan = as.character(interpretation_plan),
+    study_name = as.character(study_name)[1L],
+    research_question = as.character(research_question)[1L],
+    design_rationale = as.character(design_rationale)[1L],
+    metric_rationale = as.character(metric_rationale)[1L],
+    interpretation_plan = as.character(interpretation_plan)[1L],
     readiness_mode = readiness_mode,
-    n = as.integer(n),
-    reps = as.integer(reps),
-    betas = as.numeric(betas),
-    intercept = as.numeric(intercept),
-    predictor_correlation = as.numeric(predictor_correlation),
-    error_sd = as.numeric(error_sd),
-    alpha = as.numeric(alpha),
-    seed = as.integer(seed),
-    fitted_formula = as.character(fitted_formula),
-    metrics = as.character(metrics),
+    n = n,
+    reps = reps,
+    betas = betas,
+    intercept = intercept,
+    predictor_correlation = predictor_correlation,
+    error_sd = error_sd,
+    alpha = alpha,
+    seed = seed,
+    fitted_formula = fitted_formula,
+    metrics = metrics,
     created_at = as.character(Sys.time())
   )
 
@@ -222,7 +321,12 @@ validate_ols_spec <- function(spec) {
 #' @inheritParams ols_sim_spec
 #' @param population_model lavaan model syntax, as a single string, with
 #'   numeric population values. Used to generate the data.
-#' @param fitted_model lavaan model syntax fitted to each simulated data set.
+#' @param fitted_model Either a single lavaan model syntax string fitted to
+#'   each simulated data set, or a named character vector of two or more
+#'   competing lavaan models (for example `c(correct = "...", misspecified = "...")`).
+#'   When multiple named models are provided, `fitted_model` becomes a
+#'   manipulated condition factor and all competing models are fitted to the
+#'   exact same simulated data sets.
 #' @param estimator lavaan estimator condition or conditions, such as `"ML"`
 #'   or `"MLR"`.
 #' @param parameter_conditions Optional population parameters to vary across
@@ -232,8 +336,8 @@ validate_ols_spec <- function(spec) {
 #' @param missing_mechanism Missing-data mechanism condition or conditions:
 #'   `"none"`, `"mcar"`, `"mar"`, or `"mnar"`.
 #' @param missing_targets Observed variables that receive missing values. When
-#'   `NULL`, all generated variables are targets (all but the first for
-#'   `"mar"`).
+#'   `NULL`, all generated indicator variables are targets (excluding any
+#'   `group_variable`, and excluding the driver variable for `"mar"`).
 #' @param missing_driver Observed variable that drives `"mar"` missingness.
 #'   When `NULL`, the first generated variable that is not a target is used.
 #' @param missing_slope Logistic slope controlling how strongly the driver
@@ -251,6 +355,21 @@ validate_ols_spec <- function(spec) {
 #'   condition or conditions, passed to [lavaan::simulateData()].
 #' @param missing lavaan missing-data handling, such as `"listwise"` or
 #'   `"fiml"`.
+#' @param ordered Optional ordinal/categorical indicator setting passed to
+#'   [lavaan::sem()]. Supply `NULL` (or `FALSE`) for continuous indicators,
+#'   `TRUE` to treat all observed indicators as ordered categorical, or a
+#'   character vector of indicator names. When the population model does not
+#'   include explicit lavaan threshold syntax (`|`), simulated continuous
+#'   indicators are discretized into ordered categories using
+#'   `ordered_thresholds` or equal-probability normal quantiles for
+#'   `ordered_categories`. Use a categorical estimator such as `"WLSMV"` or
+#'   `"DWLS"`.
+#' @param ordered_categories Optional integer (>= 2) number of ordered
+#'   categories used when `ordered` is set and `ordered_thresholds` is `NULL`
+#'   (defaults to `5L` when `ordered` is active).
+#' @param ordered_thresholds Optional strictly increasing numeric vector of
+#'   population thresholds used to categorize ordered indicators (for example
+#'   `c(-1.5, -0.5, 0.5, 1.5)` for symmetric 5-category items).
 #' @param std_lv Whether latent variables are identified by fixing their
 #'   variances to one (`std.lv = TRUE` in lavaan).
 #'
@@ -297,6 +416,9 @@ sem_sim_spec <- function(population_model,
                          skewness = 0,
                          kurtosis = 0,
                          missing = "listwise",
+                         ordered = NULL,
+                         ordered_categories = NULL,
+                         ordered_thresholds = NULL,
                          std_lv = TRUE,
                          alpha = 0.05,
                          seed = 20260608,
@@ -308,41 +430,131 @@ sem_sim_spec <- function(population_model,
                          interpretation_plan = default_interpretation_plan("sem"),
                          readiness_mode = c("teaching", "publication")) {
   readiness_mode <- match.arg(readiness_mode)
-  stopifnot(length(population_model) == 1L, nzchar(population_model))
-  stopifnot(length(fitted_model) == 1L, nzchar(fitted_model))
-  stopifnot(length(n) >= 1L, all(n > 1L))
-  stopifnot(reps >= 1L)
-  stopifnot(alpha > 0, alpha < 1)
-  stopifnot(length(missing_rate) >= 1L, all(missing_rate >= 0), all(missing_rate < 1))
-  stopifnot(length(missing_mechanism) >= 1L)
+  population_model <- validate_scalar_string(population_model, "population_model")
+  fitted_models <- NULL
+  if (is.character(fitted_model) && length(fitted_model) > 1L) {
+    if (is.null(names(fitted_model)) || any(!nzchar(trimws(names(fitted_model)))) || anyDuplicated(names(fitted_model))) {
+      stop("When `fitted_model` supplies multiple competing models, it must have unique non-empty names.", call. = FALSE)
+    }
+    if (any(is.na(fitted_model)) || any(!nzchar(trimws(fitted_model)))) {
+      stop("Every model in `fitted_model` must be a non-empty character string.", call. = FALSE)
+    }
+    fitted_models <- stats::setNames(as.character(fitted_model), trimws(names(fitted_model)))
+    fitted_model <- fitted_models[[1L]]
+  } else {
+    fitted_model <- validate_scalar_string(fitted_model, "fitted_model")
+  }
+  n <- validate_whole_numbers(n, "n", min_value = 2L)
+  reps <- validate_whole_numbers(reps, "reps", min_value = 1L, scalar = TRUE)
+  if (!is.character(estimator) || length(estimator) == 0L || any(is.na(estimator)) || any(!nzchar(trimws(estimator)))) {
+    stop("`estimator` must be a non-empty character vector.", call. = FALSE)
+  }
+  missing <- validate_scalar_string(missing, "missing")
+  alpha <- validate_finite_numeric(
+    alpha, "alpha", scalar = TRUE,
+    lower = 0, upper = 1, lower_open = TRUE, upper_open = TRUE
+  )
+  seed <- validate_whole_numbers(seed, "seed", min_value = -.Machine$integer.max, scalar = TRUE)
+  missing_rate <- validate_finite_numeric(
+    missing_rate, "missing_rate",
+    lower = 0, upper = 1, upper_open = TRUE
+  )
+  if (!is.character(missing_mechanism) || length(missing_mechanism) == 0L || any(is.na(missing_mechanism))) {
+    stop("`missing_mechanism` must be a non-empty character vector.", call. = FALSE)
+  }
   missing_mechanism <- match.arg(
     tolower(missing_mechanism),
     choices = c("none", "mcar", "mar", "mnar"),
     several.ok = TRUE
   )
+  missing_slope <- validate_finite_numeric(missing_slope, "missing_slope", scalar = TRUE)
   misspecification <- match.arg(
     misspecification,
     choices = sem_misspecification_presets()$name
   )
-  stopifnot(length(skewness) >= 1L)
-  stopifnot(length(kurtosis) >= 1L)
+  skewness <- validate_finite_numeric(skewness, "skewness")
+  kurtosis <- validate_finite_numeric(kurtosis, "kurtosis")
+  if (isFALSE(ordered)) {
+    ordered <- NULL
+  }
+  if (!is.null(ordered)) {
+    if (is.logical(ordered)) {
+      if (length(ordered) != 1L || is.na(ordered)) {
+        stop("`ordered` must be NULL, TRUE/FALSE, or a character vector of variable names.", call. = FALSE)
+      }
+    } else if (is.character(ordered)) {
+      ordered <- trimws(ordered)
+      if (!length(ordered) || any(is.na(ordered)) || any(!nzchar(ordered))) {
+        stop("`ordered` variable names must be non-empty strings.", call. = FALSE)
+      }
+      ftab <- tryCatch(lavaan::lavaanify(fitted_model, fixed.x = FALSE), error = function(e) NULL)
+      if (!is.null(ftab)) {
+        obs_vars <- lavaan::lavNames(ftab, "ov")
+        unknown_ord <- setdiff(ordered, obs_vars)
+        if (length(unknown_ord)) {
+          stop(
+            "`ordered` contains variable(s) not observed in `fitted_model`: ",
+            paste(unknown_ord, collapse = ", "),
+            call. = FALSE
+          )
+        }
+      }
+    } else {
+      stop("`ordered` must be NULL, TRUE/FALSE, or a character vector of variable names.", call. = FALSE)
+    }
+  }
+  if (!is.null(ordered_thresholds)) {
+    ordered_thresholds <- validate_finite_numeric(ordered_thresholds, "ordered_thresholds")
+    if (length(ordered_thresholds) >= 2L && any(diff(ordered_thresholds) <= 0)) {
+      stop("`ordered_thresholds` must be strictly increasing.", call. = FALSE)
+    }
+  }
+  if (!is.null(ordered_categories)) {
+    ordered_categories <- validate_whole_numbers(ordered_categories, "ordered_categories", min_value = 2L, scalar = TRUE)
+  } else if (!is.null(ordered) && is.null(ordered_thresholds)) {
+    ordered_categories <- 5L
+  }
+  metrics <- validate_metrics(metrics, "sem")
   if (!is.null(group_labels)) {
+    if (!is.character(group_labels) || length(group_labels) < 2L ||
+        any(is.na(group_labels)) || any(!nzchar(trimws(group_labels)))) {
+      stop("`group_labels` must contain at least two non-empty group names.", call. = FALSE)
+    }
+    if (anyDuplicated(group_labels)) {
+      stop("`group_labels` must contain unique group names.", call. = FALSE)
+    }
     group_labels <- as.character(group_labels)
-    stopifnot(length(group_labels) >= 2L)
   }
   if (!is.null(group_variable)) {
-    group_variable <- as.character(group_variable)[1L]
+    group_variable <- validate_scalar_string(group_variable, "group_variable")
     if (is.null(group_labels)) {
       group_labels <- c("group_1", "group_2")
     }
+    if (any(n < length(group_labels))) {
+      stop("Each sample size in `n` must be at least the number of groups.", call. = FALSE)
+    }
   }
   if (!is.null(group_proportions)) {
-    group_proportions <- as.numeric(group_proportions)
-    stopifnot(length(group_proportions) == length(group_labels))
-    stopifnot(all(group_proportions > 0))
+    if (is.null(group_labels)) {
+      stop("`group_proportions` requires `group_variable` or `group_labels`.", call. = FALSE)
+    }
+    group_proportions <- validate_finite_numeric(
+      group_proportions, "group_proportions",
+      lower = 0, lower_open = TRUE
+    )
+    if (length(group_proportions) != length(group_labels)) {
+      stop("`group_proportions` must have the same length as `group_labels`.", call. = FALSE)
+    }
     group_proportions <- group_proportions / sum(group_proportions)
   }
   parameter_conditions <- normalize_sem_parameter_conditions(parameter_conditions)
+  base_fitted_model <- if (!is.null(fitted_models)) fitted_models else fitted_model
+  if (!is.null(fitted_models) && !identical(misspecification, "none")) {
+    stop(
+      "Cannot combine a `misspecification` preset with multiple named `fitted_model` entries; include each competing model explicitly.",
+      call. = FALSE
+    )
+  }
   fitted_model <- apply_sem_misspecification(
     fitted_model = fitted_model,
     preset = misspecification,
@@ -351,39 +563,46 @@ sem_sim_spec <- function(population_model,
 
   spec <- list(
     type = "sem",
-    study_name = study_name,
-    research_question = research_question,
-    design_rationale = as.character(design_rationale),
-    metric_rationale = as.character(metric_rationale),
-    interpretation_plan = as.character(interpretation_plan),
+    study_name = as.character(study_name)[1L],
+    research_question = as.character(research_question)[1L],
+    design_rationale = as.character(design_rationale)[1L],
+    metric_rationale = as.character(metric_rationale)[1L],
+    interpretation_plan = as.character(interpretation_plan)[1L],
     readiness_mode = readiness_mode,
     population_model = population_model,
     fitted_model = fitted_model,
-    n = as.integer(n),
-    reps = as.integer(reps),
+    fitted_models = fitted_models,
+    n = n,
+    reps = reps,
     estimator = as.character(estimator),
     parameter_conditions = parameter_conditions,
-    missing_rate = as.numeric(missing_rate),
+    missing_rate = missing_rate,
     missing_mechanism = as.character(missing_mechanism),
     missing_targets = if (is.null(missing_targets)) NULL else as.character(missing_targets),
-    missing_driver = if (is.null(missing_driver)) NULL else as.character(missing_driver)[1L],
-    missing_slope = as.numeric(missing_slope)[1L],
+    missing_driver = if (is.null(missing_driver)) NULL else validate_scalar_string(missing_driver, "missing_driver"),
+    missing_slope = missing_slope,
     misspecification = as.character(misspecification),
     group_variable = group_variable,
     group_labels = group_labels,
     group_proportions = group_proportions,
-    skewness = as.numeric(skewness),
-    kurtosis = as.numeric(kurtosis),
-    missing = as.character(missing),
+    skewness = skewness,
+    kurtosis = kurtosis,
+    missing = missing,
+    ordered = ordered,
+    ordered_categories = ordered_categories,
+    ordered_thresholds = ordered_thresholds,
     std_lv = isTRUE(std_lv),
-    alpha = as.numeric(alpha),
-    seed = as.integer(seed),
-    metrics = as.character(metrics),
+    alpha = alpha,
+    seed = seed,
+    metrics = metrics,
     equations_latex = sem_model_latex(fitted_model, std_lv = isTRUE(std_lv)),
     created_at = as.character(Sys.time())
   )
 
   class(spec) <- c("mcsimr_sem_spec", "mcsimr_spec", "list")
+  if (!identical(misspecification, "none")) {
+    attr(spec, "base_fitted_model") <- base_fitted_model
+  }
   spec
 }
 
@@ -430,32 +649,70 @@ sem_condition_grid <- function(spec) {
   )
 
   parameter_conditions <- normalize_sem_parameter_conditions(spec$parameter_conditions)
+  param_cols <- sem_condition_column_names(parameter_conditions)
   if (nrow(parameter_conditions) > 0L) {
-    value_grid <- expand.grid(
-      stats::setNames(parameter_conditions$values, sem_condition_column_names(parameter_conditions)),
-      KEEP.OUT.ATTRS = FALSE,
-      stringsAsFactors = FALSE
-    )
+    grps <- unique(parameter_conditions$group)
+    grp_indices <- lapply(grps, function(g) {
+      rows <- which(parameter_conditions$group == g)
+      seq_len(length(parameter_conditions$values[[rows[[1L]]]]))
+    })
+    names(grp_indices) <- grps
+    idx_grid <- expand.grid(grp_indices, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+    value_list <- vector("list", nrow(parameter_conditions))
+    names(value_list) <- param_cols
+    for (g in grps) {
+      rows <- which(parameter_conditions$group == g)
+      pos <- idx_grid[[g]]
+      for (r in rows) {
+        value_list[[param_cols[[r]]]] <- parameter_conditions$values[[r]][pos]
+      }
+    }
+    value_grid <- as.data.frame(value_list, stringsAsFactors = FALSE)
+
     grid <- cbind(
       grid[rep(seq_len(nrow(grid)), each = nrow(value_grid)), , drop = FALSE],
       value_grid[rep(seq_len(nrow(value_grid)), times = nrow(grid)), , drop = FALSE]
     )
-    labels <- parameter_conditions$label
-    grid$parameter_conditions <- apply(
-      grid[sem_condition_column_names(parameter_conditions)],
-      1L,
-      function(row) paste(paste0(labels, " = ", row), collapse = "; ")
-    )
+
+    # Concise display label: collapse coupled groups to group_name = lead_value
+    grid$parameter_conditions <- vapply(seq_len(nrow(grid)), function(row_i) {
+      pieces <- vapply(grps, function(g) {
+        rows <- which(parameter_conditions$group == g)
+        if (length(rows) == 1L) {
+          paste0(parameter_conditions$label[[rows[[1L]]]], " = ", grid[[param_cols[[rows[[1L]]]]]][[row_i]])
+        } else {
+          paste0(g, " = ", grid[[param_cols[[rows[[1L]]]]]][[row_i]])
+        }
+      }, character(1L))
+      paste(pieces, collapse = "; ")
+    }, character(1L))
   } else {
     grid$parameter_conditions <- "none"
   }
 
+  has_models <- !is.null(spec$fitted_models) && length(spec$fitted_models) > 1L
+  data_condition_ids <- seq_len(nrow(grid))
+  if (has_models) {
+    m_names <- names(spec$fitted_models)
+    n_base <- nrow(grid)
+    grid <- grid[rep(seq_len(n_base), times = length(m_names)), , drop = FALSE]
+    grid$fitted_model <- rep(m_names, each = n_base)
+    data_condition_ids <- rep(seq_len(n_base), times = length(m_names))
+  }
+
   grid$condition_id <- seq_len(nrow(grid))
-  grid[c(
-    "condition_id", "n", "estimator", "missing_rate", "missing_mechanism",
-    "skewness", "kurtosis",
-    "parameter_conditions", sem_condition_column_names(parameter_conditions)
-  )]
+  rownames(grid) <- NULL
+  ordered_cols <- c(
+    "condition_id",
+    if (has_models) "fitted_model" else character(),
+    "n", "estimator", "missing_rate", "missing_mechanism",
+    "skewness", "kurtosis", "parameter_conditions", param_cols
+  )
+  out <- grid[ordered_cols]
+  if (has_models) {
+    attr(out, "data_condition_ids") <- data_condition_ids
+  }
+  out
 }
 
 #' @rdname sem_model_latex
@@ -496,14 +753,15 @@ spec_equations <- function(spec) {
 #' metric_catalog("ols")
 #' default_metrics("sem")
 #' @export
-metric_catalog <- function(model = c("ols", "sem")) {
+metric_catalog <- function(model = c("ols", "sem", "custom")) {
   model <- match.arg(model)
   catalog <- data.frame(
     metric = c(
       "mean_estimate", "bias", "relative_bias", "mse", "rmse",
       "empirical_se", "model_se",
       "coverage", "rejection_rate", "power", "type_i_error",
-      "mcse_bias", "mcse_coverage", "mcse_rejection", "convergence_rate"
+      "mcse_bias", "mcse_coverage", "mcse_rejection", "convergence_rate",
+      "mean_runtime_sec", "total_runtime_sec"
     ),
     description = c(
       "Mean parameter estimate across replications.",
@@ -524,11 +782,13 @@ metric_catalog <- function(model = c("ols", "sem")) {
         "Proportion of replications that produced analyzable results."
       } else {
         "Proportion of replications that converged."
-      }
+      },
+      "Average elapsed model-fitting time per replication (seconds).",
+      "Total elapsed model-fitting time across all replications in the condition (seconds)."
     ),
     stringsAsFactors = FALSE
   )
-  if (model == "ols") {
+  if (model %in% c("ols", "custom")) {
     return(catalog)
   }
 
@@ -550,19 +810,19 @@ metric_catalog <- function(model = c("ols", "sem")) {
 
 #' @rdname metric_catalog
 #' @export
-default_metrics <- function(model = c("ols", "sem")) {
+default_metrics <- function(model = c("ols", "sem", "custom")) {
   model <- match.arg(model)
-  if (model == "ols") {
+  if (model %in% c("ols", "custom")) {
     return(c(
       "mean_estimate", "bias", "relative_bias", "mse", "rmse",
       "coverage", "rejection_rate", "power", "type_i_error",
-      "mcse_rejection", "convergence_rate"
+      "mcse_rejection", "convergence_rate", "mean_runtime_sec"
     ))
   }
   c(
     "mean_estimate", "bias", "relative_bias", "mse", "rmse",
     "coverage", "rejection_rate", "power", "type_i_error",
     "mcse_rejection", "convergence_rate", "improper_solution_rate",
-    "mean_cfi", "mean_tli", "mean_rmsea", "mean_srmr"
+    "mean_cfi", "mean_tli", "mean_rmsea", "mean_srmr", "mean_runtime_sec"
   )
 }

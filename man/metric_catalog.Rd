@@ -5,12 +5,12 @@
 \alias{default_metrics}
 \title{Performance metrics available for simulation summaries}
 \usage{
-metric_catalog(model = c("ols", "sem"))
+metric_catalog(model = c("ols", "sem", "custom"))
 
-default_metrics(model = c("ols", "sem"))
+default_metrics(model = c("ols", "sem", "custom"))
 }
 \arguments{
-\item{model}{Simulation model family, either \code{"ols"} or \code{"sem"}.}
+\item{model}{Simulation model family: \code{"ols"}, \code{"sem"}, or \code{"custom"}.}
 }
 \value{
 \code{metric_catalog()} returns a data frame with the character columns

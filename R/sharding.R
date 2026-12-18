@@ -39,8 +39,10 @@ condition_shards <- function(spec,
   if (identical(strategy, "round_robin")) {
     shard_id <- ((seq_len(n_conditions) - 1L) %% shards) + 1L
   } else {
-    shard_id <- ceiling(seq_len(n_conditions) / ceiling(n_conditions / shards))
-    shard_id <- pmin(shard_id, shards)
+    base_size <- n_conditions %/% shards
+    extra <- n_conditions %% shards
+    sizes <- rep(base_size, shards) + as.integer(seq_len(shards) <= extra)
+    shard_id <- rep(seq_len(shards), times = sizes)
   }
 
   out <- data.frame(
@@ -95,6 +97,13 @@ run_simulation_shard <- function(spec,
   strategy <- match.arg(strategy)
   shard_map <- condition_shards(spec, shards = shards, strategy = strategy)
   ids <- shard_map$condition_id[shard_map$shard_id == shard_id]
+  if (!length(ids)) {
+    stop(
+      "Shard ", shard_id, " of ", shards, " has no assigned conditions (design has ",
+      nrow(shard_map), " condition(s)).",
+      call. = FALSE
+    )
+  }
   label <- sprintf("shard-%03d-of-%03d", shard_id, shards)
 
   run_simulation_study(
@@ -152,6 +161,13 @@ collect_checkpoint_results <- function(checkpoint_dir,
     return(data.frame())
   }
   out <- do.call(rbind, pieces)
+  if ("condition_id" %in% names(out)) {
+    if ("rep_id" %in% names(out)) {
+      out <- out[order(out$condition_id, out$rep_id), , drop = FALSE]
+    } else {
+      out <- out[order(out$condition_id), , drop = FALSE]
+    }
+  }
   rownames(out) <- NULL
   out
 }
@@ -175,9 +191,13 @@ collect_checkpoint_results <- function(checkpoint_dir,
 #' simulation_condition_grid(spec)
 #' @export
 simulation_condition_grid <- function(spec) {
-  if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
+  if (is_sem_spec(spec)) {
     validate_sem_spec(spec)
     return(sem_condition_grid(spec))
+  }
+  if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
+    return(custom_condition_grid(spec))
   }
   validate_ols_spec(spec)
   condition_grid(spec)

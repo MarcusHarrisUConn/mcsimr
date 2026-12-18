@@ -1,8 +1,6 @@
 name: Deploy Shinylive app
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -42,7 +40,9 @@ jobs:
       - name: Add package page
         shell: bash
         run: |
-          cp docs/site/package.html site/package.html
+          if [ -f docs/site/package.html ]; then
+            cp docs/site/package.html site/package.html
+          fi
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

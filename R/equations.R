@@ -6,12 +6,18 @@ escape_latex <- function(x) {
 ols_formula_latex <- function(formula_text) {
   form <- stats::as.formula(formula_text)
   response <- escape_latex(as.character(form[[2L]]))
-  predictors <- attr(stats::terms(form), "term.labels")
-  if (length(predictors) == 0L) {
-    return(paste0(response, " = \\beta_0 + \\varepsilon"))
+  tt <- stats::terms(form)
+  has_intercept <- attr(tt, "intercept") == 1L
+  predictors <- attr(tt, "term.labels")
+  parts <- character()
+  if (has_intercept) {
+    parts <- c(parts, "\\beta_0")
   }
-  rhs <- paste0("\\beta_{", seq_along(predictors), "}", escape_latex(predictors), collapse = " + ")
-  paste0(response, " = \\beta_0 + ", rhs, " + \\varepsilon")
+  if (length(predictors) > 0L) {
+    parts <- c(parts, paste0("\\beta_{", seq_along(predictors), "}", escape_latex(predictors)))
+  }
+  parts <- c(parts, "\\varepsilon")
+  paste0(response, " = ", paste(parts, collapse = " + "))
 }
 
 #' Convert model syntax to LaTeX equations
@@ -155,9 +161,13 @@ sem_model_latex <- function(model, std_lv = NULL) {
   }, character(1L))
 
   defined <- table[table$op == ":=" & !duplicated(key), , drop = FALSE]
-  definitions <- paste0(escape_latex(defined$lhs), " = ", gsub("*", " \\cdot ", escape_latex(defined$rhs), fixed = TRUE))
+  definitions <- if (nrow(defined) > 0L) {
+    paste0(escape_latex(defined$lhs), " = ", gsub("*", " \\cdot ", escape_latex(defined$rhs), fixed = TRUE))
+  } else {
+    character()
+  }
 
-  unname(c(equations, means, moments, definitions[nrow(defined) > 0L]))
+  unname(c(equations, means, moments, definitions))
 }
 
 sem_latex_partable <- function(model, std_lv = NULL) {
@@ -196,7 +206,19 @@ sem_latex_partable <- function(model, std_lv = NULL) {
 sem_latex_verbatim <- function(model) {
   lines <- trimws(unlist(strsplit(model, "\n", fixed = TRUE)))
   lines <- lines[nzchar(lines) & !grepl("^#", lines)]
-  lines <- gsub("~", "\\textasciitilde{}", escape_latex(lines), fixed = TRUE)
+  # Replace backslashes via a placeholder before escaping braces.
+  placeholder <- "\001BACKSLASH\001"
+  lines <- gsub("\\", placeholder, lines, fixed = TRUE)
+  lines <- gsub("{", "\\{", lines, fixed = TRUE)
+  lines <- gsub("}", "\\}", lines, fixed = TRUE)
+  lines <- escape_latex(lines)
+  lines <- gsub("%", "\\%", lines, fixed = TRUE)
+  lines <- gsub("$", "\\$", lines, fixed = TRUE)
+  lines <- gsub("&", "\\&", lines, fixed = TRUE)
+  lines <- gsub("#", "\\#", lines, fixed = TRUE)
+  lines <- gsub("^", "\\textasciicircum{}", lines, fixed = TRUE)
+  lines <- gsub("~", "\\textasciitilde{}", lines, fixed = TRUE)
+  lines <- gsub(placeholder, "\\textbackslash{}", lines, fixed = TRUE)
   paste0("\\texttt{", lines, "}")
 }
 

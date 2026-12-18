@@ -76,14 +76,17 @@ apply_sem_misspecification <- function(fitted_model,
 
   lines <- sem_model_lines(fitted_model)
 
+  latents <- sem_latent_names(population_model)
   out <- switch(
     preset,
     omit_residual_covariance = remove_first_matching_line(
       lines,
       predicate = function(x) {
-        grepl("~~", x, fixed = TRUE) &&
-          all(!sem_line_lhs_rhs(x, "~~") %in% sem_latent_names(population_model)) &&
-          !identical(sem_line_lhs_rhs(x, "~~")[[1L]], sem_line_lhs_rhs(x, "~~")[[2L]])
+        if (!grepl("~~", x, fixed = TRUE)) return(FALSE)
+        lr <- sem_line_lhs_rhs_terms(x, "~~")
+        nzchar(lr$lhs) && length(lr$rhs) > 0L &&
+          !(lr$lhs %in% latents) && all(!(lr$rhs %in% latents)) &&
+          any(lr$rhs != lr$lhs)
       }
     ),
     omit_cross_loading = remove_first_cross_loading(lines),
@@ -94,9 +97,11 @@ apply_sem_misspecification <- function(fitted_model,
     omit_factor_covariance = remove_first_matching_line(
       lines,
       predicate = function(x) {
-        grepl("~~", x, fixed = TRUE) &&
-          all(sem_line_lhs_rhs(x, "~~") %in% sem_latent_names(population_model)) &&
-          !identical(sem_line_lhs_rhs(x, "~~")[[1L]], sem_line_lhs_rhs(x, "~~")[[2L]])
+        if (!grepl("~~", x, fixed = TRUE)) return(FALSE)
+        lr <- sem_line_lhs_rhs_terms(x, "~~")
+        nzchar(lr$lhs) && length(lr$rhs) > 0L &&
+          (lr$lhs %in% latents) && all(lr$rhs %in% latents) &&
+          any(lr$rhs != lr$lhs)
       }
     ),
     omit_loading = remove_last_loading(lines),
@@ -115,8 +120,10 @@ apply_sem_misspecification <- function(fitted_model,
 }
 
 sem_model_lines <- function(model) {
-  lines <- trimws(unlist(strsplit(model, "\n", fixed = TRUE)))
-  lines[nzchar(lines) & !grepl("^#", lines)]
+  lines <- unlist(strsplit(model, "\n", fixed = TRUE))
+  lines <- sub("#.*$", "", lines)
+  lines <- trimws(lines)
+  lines[nzchar(lines)]
 }
 
 sem_latent_names <- function(model) {
@@ -125,13 +132,15 @@ sem_latent_names <- function(model) {
   unique(trimws(vapply(strsplit(measurement, "=~", fixed = TRUE), `[[`, character(1L), 1L)))
 }
 
-sem_line_lhs_rhs <- function(line, operator) {
+sem_line_lhs_rhs_terms <- function(line, operator) {
   parts <- trimws(strsplit(line, operator, fixed = TRUE)[[1L]])
   if (length(parts) < 2L) {
-    return(c("", ""))
+    return(list(lhs = "", rhs = character()))
   }
-  rhs <- trimws(gsub("^[^*]+[*]", "", parts[[2L]]))
-  c(parts[[1L]], rhs)
+  rhs_terms <- trimws(unlist(strsplit(parts[[2L]], "+", fixed = TRUE)))
+  rhs_terms <- trimws(gsub("^[^*]+[*]", "", rhs_terms))
+  rhs_terms <- rhs_terms[nzchar(rhs_terms)]
+  list(lhs = parts[[1L]], rhs = rhs_terms)
 }
 
 remove_first_matching_line <- function(lines, predicate) {
@@ -143,13 +152,16 @@ remove_first_matching_line <- function(lines, predicate) {
 }
 
 remove_first_cross_loading <- function(lines) {
-  measurement <- lines[grepl("=~", lines, fixed = TRUE)]
+  meas_idx <- which(grepl("=~", lines, fixed = TRUE))
   indicator_map <- list()
-  for (line in measurement) {
-    parts <- strsplit(line, "=~", fixed = TRUE)[[1L]]
+  line_indicators <- vector("list", length(lines))
+  for (idx in meas_idx) {
+    parts <- strsplit(lines[[idx]], "=~", fixed = TRUE)[[1L]]
     factor <- trimws(parts[[1L]])
     indicators <- trimws(unlist(strsplit(parts[[2L]], "+", fixed = TRUE)))
-    indicators <- gsub("^[^*]+[*]", "", indicators)
+    indicators <- trimws(gsub("^[^*]+[*]", "", indicators))
+    indicators <- indicators[nzchar(indicators)]
+    line_indicators[[idx]] <- indicators
     for (indicator in indicators) {
       indicator_map[[indicator]] <- c(indicator_map[[indicator]], factor)
     }
@@ -158,11 +170,12 @@ remove_first_cross_loading <- function(lines) {
   if (!length(cross_loaded)) {
     return(lines)
   }
-  hit <- which(grepl("=~", lines, fixed = TRUE) & grepl(cross_loaded[[1L]], lines, fixed = TRUE))
+  target <- cross_loaded[[1L]]
+  hit <- meas_idx[vapply(meas_idx, function(idx) target %in% line_indicators[[idx]], logical(1L))]
   if (length(hit) <= 1L) {
     return(lines)
   }
-  remove_indicator_from_measurement_line(lines, hit[[length(hit)]], cross_loaded[[1L]])
+  remove_indicator_from_measurement_line(lines, hit[[length(hit)]], target)
 }
 
 remove_last_loading <- function(lines) {

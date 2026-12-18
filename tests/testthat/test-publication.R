@@ -39,19 +39,23 @@ test_that("publication helpers create reviewer-facing artifacts", {
   expect_true(any(checklist$item == "State the interpretation plan before reviewing results."))
 
   path <- tempfile(fileext = ".yml")
+  on.exit(unlink(path), add = TRUE)
   write_reproducibility_manifest(manifest, path)
   expect_true(file.exists(path))
   summary_path <- tempfile(fileext = ".md")
+  on.exit(unlink(summary_path), add = TRUE)
   write_publication_summary(summary_text, summary_path)
   expect_true(file.exists(summary_path))
 
   figure_dir <- tempfile("mcsimr-figures")
+  on.exit(unlink(figure_dir, recursive = TRUE), add = TRUE)
   files <- save_publication_plots(summary, diagnostics, figure_dir)
   expect_true(all(file.exists(files)))
 })
 
 test_that("simulation study writes publication artifacts", {
   output_dir <- tempfile("mcsimr-publication")
+  on.exit(unlink(output_dir, recursive = TRUE), add = TRUE)
   spec <- ols_sim_spec(
     n = 30,
     reps = 2,

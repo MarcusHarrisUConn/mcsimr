@@ -75,13 +75,16 @@ test_that("APA HTML, Word-ready export, and methods text are written", {
   apa <- apa_metric_table(summary)
   html <- tempfile(fileext = ".html")
   word <- tempfile(fileext = ".doc")
+  on.exit(unlink(c(html, word)), add = TRUE)
 
   write_apa_html(apa, html)
   write_apa_word(apa, word)
 
   expect_true(file.exists(html))
   expect_true(file.exists(word))
-  expect_true(grepl("<table", paste(readLines(html, warn = FALSE), collapse = "\n"), fixed = TRUE))
+  html_text <- paste(readLines(html, warn = FALSE), collapse = "\n")
+  expect_true(grepl("<table", html_text, fixed = TRUE))
+  expect_true(grepl("Monte Carlo simulation performance metrics", html_text, fixed = TRUE))
 
   spec <- ols_sim_spec(n = 30, reps = 2, betas = c(.2))
   text <- simulation_methods_text(spec)

@@ -22,6 +22,14 @@ library(mcsimr)
 
 ## Specify the design
 
+You can start from a built-in template with `ols_model_presets()` (for example
+`"power_and_type_i"` or `"omitted_variable_bias"`) or build a custom
+specification directly with `ols_sim_spec()`.
+
+```{r presets}
+ols_model_presets()[c("name", "title")]
+```
+
 Suppose we want to know how well ordinary least squares recovers two regression
 coefficients, one of them truly zero, as the sample size and the correlation
 between the predictors change. `ols_sim_spec()` crosses every factor that is
@@ -56,10 +64,11 @@ study <- run_simulation_study(spec)
 study
 ```
 
-The summary has one row per condition and parameter.
+The summary has one row per condition and parameter. You can access it directly
+or through `summary(study)`.
 
 ```{r summary}
-study$summary[c("n", "predictor_correlation", "term", "bias", "coverage", "power", "type_i_error")]
+summary(study)[c("n", "predictor_correlation", "term", "bias", "coverage", "power", "type_i_error")]
 ```
 
 Every metric in `metric_catalog()` can be requested, including Monte Carlo
@@ -67,16 +76,32 @@ standard errors that show how much of a difference between conditions could be
 simulation noise.
 
 ```{r mcse}
-summarize_ols_results(
-  study$raw_results,
+summary(
+  study,
   metrics = c("bias", "mcse_bias", "coverage", "mcse_coverage")
 )[1:4, ]
 ```
 
+## Plan replications for a final study
+
+Use `plan_replications()` to justify how many replications a final dissertation
+or manuscript study needs to achieve a target Monte Carlo standard error
+(Morris, White, & Crowther, 2019). It works both analytically and from a fast
+pilot study:
+
+```{r plan}
+plan_replications(target_mcse = 0.005, metric = "coverage")
+plan_replications(target_mcse = 0.01, metric = "bias", pilot = study)
+```
+
 ## Look at the results
 
+`plot(study)` delegates to `plot_metric()`, `plot_metric_heatmap()`, or
+`plot_diagnostics()`. When additional design factors vary alongside sample
+size, `plot_metric()` draws separate labeled curves for each condition series.
+
 ```{r plot}
-plot_metric(study$summary, metric = "power", term = "x1")
+plot(study, metric = "power", term = "x1")
 ```
 
 Automated diagnostics screen the run for common problems.
@@ -130,20 +155,28 @@ read_run_manifest("results/checkpoints")
 ```
 
 `output_dir` writes the raw results, summaries, tables, figures, and text to
-disk. `export_quarto_project()` goes one step further and creates a
-self-contained project that reruns the study and renders a report.
+disk. `simulation_code()` turns any specification into a standalone R script,
+and `export_quarto_project()` creates a self-contained project that reruns the
+study and renders a report.
 
 ```{r export, eval = FALSE}
+cat(simulation_code(spec, workers = 4))
 export_quarto_project(spec, path = "mcsimr-report", workers = 4)
 ```
 
-## The Shiny app
+## The Shiny workbench
 
-The same workflow is available without writing code.
+The same workflow (including quick-start SEM and OLS templates, a 20-replication
+quick pilot button, the Morris, White, and Crowther (2019) replication planner,
+APA Word/HTML downloads, and one-click R script and Quarto exports) is available
+without writing code:
 
 ```{r app, eval = FALSE}
 use_mcsimr_app()
 ```
 
 Structural equation model simulations follow the same steps with
-`sem_sim_spec()`. See `vignette("sem-conditions")`.
+`sem_sim_spec()` (see `vignette("sem-conditions")`). For ordinal/categorical
+SEM, reliability (alpha vs. omega), multilevel Rights and Sterba (2019) $R^2$,
+location-scale models, and arbitrary custom R models, see
+`vignette("custom-models")`.

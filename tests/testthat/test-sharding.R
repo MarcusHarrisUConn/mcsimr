@@ -16,6 +16,7 @@ test_that("condition sharding preserves original condition ids", {
 
 test_that("simulation studies can run selected conditions", {
   checkpoint_dir <- tempfile("mcsimr-subset")
+  on.exit(unlink(checkpoint_dir, recursive = TRUE), add = TRUE)
   spec <- ols_sim_spec(
     n = c(30, 40, 50),
     reps = 1,
@@ -39,6 +40,7 @@ test_that("simulation studies can run selected conditions", {
 
 test_that("sharded runs write shard folders and can be collected", {
   root <- tempfile("mcsimr-shards")
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
   spec <- ols_sim_spec(
     n = c(30, 40),
     reps = 1,

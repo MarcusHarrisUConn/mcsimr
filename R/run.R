@@ -31,8 +31,11 @@
 #' @export
 run_replication <- function(spec, n, rep_id, condition_id = 1L) {
   validate_ols_spec(spec)
-  withr::local_preserve_seed()
-  set_replication_seed(spec$seed, condition_id, rep_id)
+  run_ols_replication_fast(spec, n, rep_id, condition_id = condition_id)
+}
+
+run_ols_replication_fast <- function(spec, n, rep_id, condition_id = 1L, chol_sigma = NULL, fitted_formula = NULL) {
+  local_replication_seed(spec$seed, condition_id, rep_id)
   if (is.null(spec$current_predictor_correlation)) {
     spec$current_predictor_correlation <- spec$predictor_correlation[1L]
   }
@@ -44,10 +47,14 @@ run_replication <- function(spec, n, rep_id, condition_id = 1L) {
     betas = spec$betas,
     intercept = spec$intercept,
     predictor_correlation = spec$current_predictor_correlation,
-    error_sd = spec$current_error_sd
+    error_sd = spec$current_error_sd,
+    chol_sigma = chol_sigma
   )
 
-  fit <- tryCatch(fit_ols_model(dat, spec$fitted_formula), error = identity)
+  form_use <- if (!is.null(fitted_formula)) fitted_formula else spec$fitted_formula
+  t0 <- proc.time()[["elapsed"]]
+  fit <- tryCatch(fit_ols_model(dat, form_use), error = identity)
+  elapsed_sec <- max(0, as.numeric(proc.time()[["elapsed"]] - t0))
   if (inherits(fit, "error")) {
     return(data.frame(
       condition_id = condition_id,
@@ -65,12 +72,14 @@ run_replication <- function(spec, n, rep_id, condition_id = 1L) {
       true_value = NA_real_,
       alpha = spec$alpha,
       converged = FALSE,
+      runtime_sec = elapsed_sec,
       error = conditionMessage(fit),
       stringsAsFactors = FALSE
     ))
   }
 
   estimates <- extract_ols_estimates(fit, spec$betas, spec$alpha)
+  elapsed_sec <- max(0, as.numeric(proc.time()[["elapsed"]] - t0))
   estimates$condition_id <- condition_id
   estimates$n <- n
   estimates$predictor_correlation <- spec$current_predictor_correlation
@@ -78,17 +87,24 @@ run_replication <- function(spec, n, rep_id, condition_id = 1L) {
   estimates$rep_id <- rep_id
   estimates$alpha <- spec$alpha
   estimates$converged <- TRUE
+  estimates$runtime_sec <- elapsed_sec
   estimates$error <- NA_character_
   estimates[c("condition_id", "n", "rep_id", "term", "estimate", "std_error",
               "predictor_correlation", "error_sd", "statistic", "p_value",
               "conf_low", "conf_high", "true_value", "alpha", "converged",
-              "error")]
+              "runtime_sec", "error")]
 }
 
 #' @rdname run_replication
 #' @export
 run_condition <- function(spec, condition, workers = 1L) {
-  if (is_sem_spec(spec)) validate_sem_spec(spec) else validate_ols_spec(spec)
+  if (is_sem_spec(spec)) {
+    validate_sem_spec(spec)
+  } else if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
+  } else {
+    validate_ols_spec(spec)
+  }
   run_condition_replications(spec, condition, workers = workers)
 }
 
@@ -97,41 +113,91 @@ is_sem_spec <- function(spec) {
 }
 
 normalize_workers <- function(workers) {
-  workers <- suppressWarnings(as.integer(workers)[1L])
-  if (is.na(workers) || workers < 1L) {
+  if (!is.numeric(workers) || length(workers) != 1L || !is.finite(workers) ||
+      workers < 1 || abs(workers - round(workers)) > 1e-8) {
     stop("`workers` must be a positive whole number.", call. = FALSE)
   }
-  workers
+  as.integer(round(workers))
 }
 
 # One replication of either engine. This is the function shipped to parallel
 # workers, so it must only depend on its arguments and the mcsimr namespace.
-replication_task <- function(rep_id, spec, condition) {
+replication_task <- function(rep_id, spec, condition, prep = NULL, pregenerated = NULL) {
   if (is_sem_spec(spec)) {
-    return(run_sem_replication(spec, condition, rep_id))
+    return(run_sem_replication(spec, condition, rep_id, prep = prep, pregenerated_data = pregenerated))
+  }
+  if (is_custom_spec(spec)) {
+    return(run_custom_replication(spec, condition, rep_id, pregenerated_data = pregenerated, validated = TRUE))
   }
   spec$current_predictor_correlation <- condition$predictor_correlation
   spec$current_error_sd <- condition$error_sd
-  run_replication(spec, condition$n, rep_id, condition$condition_id)
+  run_ols_replication_fast(
+    spec, condition$n, rep_id, condition$condition_id,
+    chol_sigma = if (!is.null(prep)) prep$chol_sigma else NULL,
+    fitted_formula = if (!is.null(prep)) prep$fitted_formula else NULL
+  )
+}
+
+start_worker_cluster <- function(workers, packages = character()) {
+  cluster <- parallel::makeCluster(workers)
+  pid_file <- getOption("mcsimr.worker_pids_file", NULL)
+  if (is.character(pid_file) && length(pid_file) == 1L && nzchar(pid_file)) {
+    wpids <- tryCatch(unlist(parallel::clusterCall(cluster, Sys.getpid)), error = function(e) integer())
+    if (length(wpids)) {
+      tryCatch(writeLines(as.character(wpids), pid_file, useBytes = TRUE), error = function(e) NULL)
+    }
+  }
+  if (length(packages)) {
+    parallel::clusterCall(cluster, function(pkgs) {
+      for (pkg in pkgs) {
+        suppressPackageStartupMessages(require(pkg, character.only = TRUE, quietly = TRUE))
+      }
+      invisible(TRUE)
+    }, pkgs = packages)
+  }
+  cluster
 }
 
 # Run every replication of one condition. When `cluster` is supplied it is
 # reused (and left running); otherwise a temporary cluster is created when
 # `workers > 1`.
-run_condition_replications <- function(spec, condition, workers = 1L, cluster = NULL) {
+run_condition_replications <- function(spec, condition, workers = 1L, cluster = NULL, full_grid = NULL, pregenerated_list = NULL) {
   reps <- seq_len(spec$reps)
   if (is.null(cluster)) {
     workers <- normalize_workers(workers)
     if (workers > 1L) {
-      cluster <- parallel::makeCluster(workers)
+      pkgs <- if (is_custom_spec(spec)) spec$packages else character()
+      cluster <- start_worker_cluster(workers, packages = pkgs)
       on.exit(parallel::stopCluster(cluster), add = TRUE)
     }
   }
 
-  pieces <- if (is.null(cluster)) {
-    lapply(reps, replication_task, spec = spec, condition = condition)
+  # Precompute condition-invariant objects once instead of every replication
+  prep <- if (is_sem_spec(spec)) {
+    prepare_sem_condition(spec, condition, full_grid = full_grid)
+  } else if (is_custom_spec(spec)) {
+    NULL
   } else {
-    parallel::parLapply(cluster, reps, replication_task, spec = spec, condition = condition)
+    p_len <- length(spec$betas)
+    form_str <- if (is.null(spec$fitted_formula)) {
+      paste("y ~", paste(paste0("x", seq_len(p_len)), collapse = " + "))
+    } else {
+      spec$fitted_formula
+    }
+    list(
+      chol_sigma = chol(make_predictor_cov(p_len, condition$predictor_correlation)),
+      fitted_formula = stats::as.formula(form_str)
+    )
+  }
+
+  pieces <- if (is.null(cluster)) {
+    if (!is.null(pregenerated_list)) {
+      lapply(reps, function(r) replication_task(r, spec = spec, condition = condition, prep = prep, pregenerated = pregenerated_list[[r]]))
+    } else {
+      lapply(reps, replication_task, spec = spec, condition = condition, prep = prep)
+    }
+  } else {
+    parallel::parLapply(cluster, reps, replication_task, spec = spec, condition = condition, prep = prep)
   }
 
   do.call(rbind, pieces)
@@ -150,15 +216,27 @@ replication_seed <- function(seed, condition_id, rep_id) {
   as.integer(value %% .Machine$integer.max)
 }
 
-set_replication_seed <- function(seed, condition_id, rep_id) {
+local_replication_seed <- function(seed, condition_id, rep_id, .local_envir = parent.frame()) {
   value <- replication_seed(seed, condition_id, rep_id)
-  set.seed(
-    value,
-    kind = "Mersenne-Twister",
-    normal.kind = "Inversion",
-    sample.kind = "Rejection"
+  withr::local_seed(
+    seed = value,
+    .local_envir = .local_envir,
+    .rng_kind = "Mersenne-Twister",
+    .rng_normal_kind = "Inversion",
+    .rng_sample_kind = "Rejection"
   )
   invisible(value)
+}
+
+with_replication_seed <- function(seed, condition_id, rep_id, code) {
+  value <- replication_seed(seed, condition_id, rep_id)
+  withr::with_seed(
+    seed = value,
+    code = code,
+    .rng_kind = "Mersenne-Twister",
+    .rng_normal_kind = "Inversion",
+    .rng_sample_kind = "Rejection"
+  )
 }
 
 #' Run the raw replications of a simulation
@@ -232,30 +310,320 @@ run_ols_simulation <- function(spec,
   run_condition_grid(spec, grid, workers = workers, checkpoint_dir = checkpoint_dir, resume = resume)
 }
 
+# Canonical spec signature so resume = TRUE never loads stale checkpoints
+# written by a different model, sample size, replication count, or method set.
+checkpoint_spec_signature <- function(spec) {
+  y <- spec_for_yaml(spec)
+  drop_meta <- c(
+    "study_name", "research_question", "design_rationale",
+    "metric_rationale", "interpretation_plan", "readiness_mode"
+  )
+  y[intersect(names(y), drop_meta)] <- NULL
+  paste(yaml::as.yaml(y), collapse = "\n")
+}
+
+write_progress_marker <- function(progress_dir, condition, duration_sec = NA_real_) {
+  if (is.null(progress_dir) || !is.character(progress_dir) || !nzchar(progress_dir)) {
+    return(invisible(NULL))
+  }
+  parts <- character()
+  if ("condition_code" %in% names(condition)) parts <- c(parts, as.character(condition$condition_code[1L]))
+  if ("method" %in% names(condition)) parts <- c(parts, as.character(condition$method[1L]))
+  if ("fitted_model" %in% names(condition)) parts <- c(parts, as.character(condition$fitted_model[1L]))
+  if ("n" %in% names(condition) && !length(parts)) parts <- c(parts, paste0("N=", condition$n[1L]))
+  lbl <- if (length(parts)) paste(parts, collapse = " / ") else paste0("Condition ", condition$condition_id[1L])
+  dur_txt <- if (is.finite(duration_sec)) formatC(duration_sec, format = "f", digits = 3) else "NA"
+  out_file <- file.path(progress_dir, sprintf("done_%05d.txt", as.integer(condition$condition_id[1L])))
+  tmp_file <- paste0(out_file, ".tmp.", Sys.getpid())
+  tryCatch({
+    writeLines(paste(condition$condition_id[1L], lbl, dur_txt, sep = "\t"), tmp_file, useBytes = TRUE)
+    if (!file.rename(tmp_file, out_file)) {
+      writeLines(paste(condition$condition_id[1L], lbl, dur_txt, sep = "\t"), out_file, useBytes = TRUE)
+    }
+  }, error = function(e) NULL)
+  if (file.exists(tmp_file)) unlink(tmp_file)
+  invisible(NULL)
+}
+
+# Top-level worker task for parallel single-draw (reps == 1) condition queues.
+# Kept at package level so PSOCK workers never serialize local frames or callbacks.
+condition_batch_task <- function(cond, spec, full_grid = NULL, progress_dir = NULL, checkpoint_dir = NULL) {
+  t0 <- proc.time()[["elapsed"]]
+  res <- tryCatch(
+    run_condition_replications(spec, cond, workers = 1L, cluster = NULL, full_grid = full_grid),
+    error = identity
+  )
+  dur <- max(0, as.numeric(proc.time()[["elapsed"]] - t0))
+  if (!inherits(res, "error")) {
+    if (!is.null(checkpoint_dir) && nzchar(checkpoint_dir)) {
+      tryCatch(save_rds_atomic(res, condition_checkpoint_path(checkpoint_dir, cond$condition_id)), error = function(e) NULL)
+    }
+    write_progress_marker(progress_dir, cond, duration_sec = dur)
+  }
+  list(result = res, duration = dur)
+}
+
 # Shared engine loop: runs each condition in `grid`, reusing one parallel
 # cluster for the whole run and writing checkpoints plus the run manifest.
 run_condition_grid <- function(spec, grid, workers = 1L, checkpoint_dir = NULL, resume = TRUE) {
   workers <- normalize_workers(workers)
+  resume_effective <- isTRUE(resume)
 
   if (!is.null(checkpoint_dir)) {
     dir.create(checkpoint_dir, recursive = TRUE, showWarnings = FALSE)
-    yaml::write_yaml(spec, file.path(checkpoint_dir, "spec.yml"))
-    initialize_run_manifest(grid, checkpoint_dir)
+    cur_sig <- checkpoint_spec_signature(spec)
+    sig_file <- file.path(checkpoint_dir, "spec-signature.txt")
+    spec_file <- file.path(checkpoint_dir, "spec.yml")
+    stale_dir <- FALSE
+    if (resume_effective) {
+      if (file.exists(sig_file)) {
+        prev_sig <- paste(readLines(sig_file, warn = FALSE), collapse = "\n")
+        if (!identical(trimws(prev_sig), trimws(cur_sig))) {
+          stale_dir <- TRUE
+        }
+      } else if (file.exists(spec_file)) {
+        prev_yaml <- tryCatch(yaml::read_yaml(spec_file), error = function(e) NULL)
+        if (is.list(prev_yaml)) {
+          drop_meta <- c(
+            "study_name", "research_question", "design_rationale",
+            "metric_rationale", "interpretation_plan", "readiness_mode"
+          )
+          prev_yaml[intersect(names(prev_yaml), drop_meta)] <- NULL
+          prev_sig <- paste(yaml::as.yaml(prev_yaml), collapse = "\n")
+          if (!identical(trimws(prev_sig), trimws(cur_sig))) {
+            stale_dir <- TRUE
+          }
+        }
+      }
+    }
+    if (stale_dir) {
+      old_rds <- list.files(checkpoint_dir, pattern = "^condition_[0-9]+\\.rds$", full.names = TRUE)
+      if (length(old_rds)) unlink(old_rds)
+      old_man <- run_manifest_path(checkpoint_dir)
+      if (!is.null(old_man) && file.exists(old_man)) unlink(old_man)
+      resume_effective <- FALSE
+    }
+    yaml::write_yaml(spec_for_yaml(spec), spec_file)
+    writeLines(cur_sig, sig_file, useBytes = TRUE)
+    initialize_run_manifest(grid, checkpoint_dir, resume = resume_effective)
   }
 
   cluster <- NULL
   on.exit(if (!is.null(cluster)) parallel::stopCluster(cluster), add = TRUE)
 
+  # Identify paired data_condition_ids so multi-model SEM and multi-method custom
+  # studies generate each synthetic dataset ONCE per data scenario (rather than M times)
+  # while keeping exact per-condition seeds, checkpoints, manifest, and row ordering.
+  full_grid <- if (is_sem_spec(spec) && !is.null(spec$fitted_models) && length(spec$fitted_models) > 1L) {
+    sem_condition_grid(spec)
+  } else {
+    NULL
+  }
+  row_dcids <- grid$condition_id
+  if (is_custom_spec(spec) && !is.null(spec$data_condition_ids) &&
+      length(spec$data_condition_ids) >= max(grid$condition_id)) {
+    row_dcids <- spec$data_condition_ids[grid$condition_id]
+  } else if (!is.null(full_grid)) {
+    dc_attr <- attr(full_grid, "data_condition_ids")
+    if (!is.null(dc_attr) && length(dc_attr) >= max(grid$condition_id)) {
+      row_dcids <- dc_attr[grid$condition_id]
+    }
+  }
+  dcid_counts <- table(row_dcids)
+  use_paired_cache <- (workers == 1L) && any(dcid_counts > 1L)
+  exec_order <- if (use_paired_cache) order(row_dcids, grid$condition_id) else seq_len(nrow(grid))
+
+  cached_dcid <- NULL
+  cached_data_list <- NULL
+
+  generate_paired_cache <- function(spec, condition, dcid, full_grid) {
+    est_n <- if ("n" %in% names(condition) && is.finite(condition$n)) as.numeric(condition$n) else 500
+    if (est_n * as.numeric(spec$reps) > 200000) return(NULL)
+    reps <- seq_len(spec$reps)
+    if (is_custom_spec(spec)) {
+      return(lapply(reps, function(r) {
+        with_replication_seed(spec$seed, dcid, r, tryCatch(spec$generate(condition), error = identity))
+      }))
+    }
+    if (is_sem_spec(spec)) {
+      if (!lavaan_runtime_available()) return(NULL)
+      prep <- prepare_sem_condition(spec, condition, full_grid = full_grid)
+      if (!is.null(prep$pop_error)) return(NULL)
+      return(lapply(reps, function(r) {
+        local_replication_seed(spec$seed, dcid, r)
+        dat <- tryCatch(
+          simulate_sem_data(
+            spec = spec,
+            model = prep$conditioned_population,
+            n = condition$n,
+            skewness = condition$skewness,
+            kurtosis = condition$kurtosis
+          ),
+          error = identity
+        )
+        if (inherits(dat, "error")) return(NULL)
+        dat <- apply_sem_missing(
+          dat = dat,
+          rate = condition$missing_rate,
+          mechanism = condition$missing_mechanism,
+          targets = spec$missing_targets,
+          driver = spec$missing_driver,
+          slope = spec$missing_slope,
+          exclude = spec$group_variable
+        )
+        miss <- sem_missingness_summary(
+          dat,
+          targets = spec$missing_targets,
+          driver = spec$missing_driver,
+          mechanism = condition$missing_mechanism,
+          exclude = spec$group_variable
+        )
+        list(dat = dat, missingness = miss)
+      }))
+    }
+    NULL
+  }
+
   results <- vector("list", nrow(grid))
-  for (i in seq_len(nrow(grid))) {
+  progress_cb <- getOption("mcsimr.progress_callback", NULL)
+  has_progress_cb <- is.function(progress_cb)
+  progress_dir <- getOption("mcsimr.progress_dir", NULL)
+  if (is.character(progress_dir) && length(progress_dir) == 1L && nzchar(progress_dir)) {
+    dir.create(progress_dir, recursive = TRUE, showWarnings = FALSE)
+  } else {
+    progress_dir <- NULL
+  }
+  total_cond <- length(exec_order)
+  step_idx <- 0L
+
+  # When running single-draw designs (reps == 1) across multiple conditions with
+  # workers > 1, dispatch load-balanced across all active CPU cores via parLapplyLB
+  # so fast conditions never stall behind slow ones (e.g., evtree) and every worker
+  # writes its own checkpoint & live progress marker immediately upon completion.
+  if (workers > 1L && identical(as.integer(spec$reps), 1L) && total_cond > 1L) {
+    pending_idx <- integer()
+    for (i in exec_order) {
+      condition <- grid[i, , drop = FALSE]
+      checkpoint_file <- if (!is.null(checkpoint_dir)) {
+        condition_checkpoint_path(checkpoint_dir, condition$condition_id)
+      } else {
+        NULL
+      }
+      if (resume_effective && !is.null(checkpoint_file) && file.exists(checkpoint_file)) {
+        checkpoint_result <- tryCatch(
+          read_condition_checkpoint(checkpoint_file, condition_id = condition$condition_id),
+          error = identity
+        )
+        if (!inherits(checkpoint_result, "error")) {
+          step_idx <- step_idx + 1L
+          update_run_manifest(
+            checkpoint_dir = checkpoint_dir,
+            condition_id = condition$condition_id,
+            status = "resumed",
+            finished_at = current_manifest_time(),
+            n_rows = nrow(checkpoint_result),
+            error = NA_character_,
+            resumed_from_checkpoint = TRUE
+          )
+          results[[i]] <- checkpoint_result
+          write_progress_marker(progress_dir, condition, duration_sec = 0)
+          if (has_progress_cb) {
+            tryCatch(progress_cb(done = step_idx, total = total_cond, stage = "resumed", condition = condition), error = function(e) NULL)
+          }
+          next
+        }
+      }
+      pending_idx <- c(pending_idx, i)
+    }
+
+    if (length(pending_idx)) {
+      pkgs <- if (is_custom_spec(spec)) spec$packages else character()
+      cluster <- start_worker_cluster(min(workers, length(pending_idx)), packages = pkgs)
+      pending_conds <- lapply(pending_idx, function(idx) grid[idx, , drop = FALSE])
+      started <- Sys.time()
+      for (cond in pending_conds) {
+        update_run_manifest(
+          checkpoint_dir = checkpoint_dir,
+          condition_id = cond$condition_id,
+          status = "running",
+          started_at = format(started, "%Y-%m-%d %H:%M:%S"),
+          error = NA_character_,
+          resumed_from_checkpoint = FALSE,
+          increment_attempt = TRUE
+        )
+      }
+      if (has_progress_cb) {
+        tryCatch(progress_cb(done = step_idx, total = total_cond, stage = "start", condition = pending_conds[[1L]]), error = function(e) NULL)
+      }
+      p_res <- parallel::parLapplyLB(
+        cluster,
+        pending_conds,
+        condition_batch_task,
+        spec = spec,
+        full_grid = full_grid,
+        progress_dir = progress_dir,
+        checkpoint_dir = checkpoint_dir
+      )
+      for (k in seq_along(pending_idx)) {
+        idx <- pending_idx[[k]]
+        cond <- pending_conds[[k]]
+        item <- p_res[[k]]
+        cres <- item$result
+        dur <- item$duration
+        if (inherits(cres, "error")) {
+          update_run_manifest(
+            checkpoint_dir = checkpoint_dir,
+            condition_id = cond$condition_id,
+            status = "failed",
+            finished_at = current_manifest_time(),
+            duration_seconds = dur,
+            error = conditionMessage(cres),
+            resumed_from_checkpoint = FALSE
+          )
+          stop(conditionMessage(cres), call. = FALSE)
+        }
+        update_run_manifest(
+          checkpoint_dir = checkpoint_dir,
+          condition_id = cond$condition_id,
+          status = "completed",
+          finished_at = current_manifest_time(),
+          duration_seconds = dur,
+          n_rows = nrow(cres),
+          error = NA_character_,
+          resumed_from_checkpoint = FALSE
+        )
+        results[[idx]] <- cres
+        step_idx <- step_idx + 1L
+      }
+      if (has_progress_cb) {
+        tryCatch(progress_cb(done = step_idx, total = total_cond, stage = "done", condition = pending_conds[[length(pending_conds)]]), error = function(e) NULL)
+      }
+    }
+
+    out <- do.call(rbind, results)
+    rownames(out) <- NULL
+    return(out)
+  }
+
+  for (i in exec_order) {
+    if (!is.null(progress_dir) && file.exists(file.path(progress_dir, "CANCEL"))) {
+      stop("Simulation stopped by user.", call. = FALSE)
+    }
+    step_idx <- step_idx + 1L
     condition <- grid[i, , drop = FALSE]
+    if (has_progress_cb) {
+      tryCatch(
+        progress_cb(done = step_idx - 1L, total = total_cond, stage = "start", condition = condition),
+        error = function(e) NULL
+      )
+    }
     checkpoint_file <- if (!is.null(checkpoint_dir)) {
       condition_checkpoint_path(checkpoint_dir, condition$condition_id)
     } else {
       NULL
     }
 
-    if (resume && !is.null(checkpoint_file) && file.exists(checkpoint_file)) {
+    if (resume_effective && !is.null(checkpoint_file) && file.exists(checkpoint_file)) {
       checkpoint_result <- tryCatch(
         read_condition_checkpoint(checkpoint_file, condition_id = condition$condition_id),
         error = identity
@@ -271,6 +639,13 @@ run_condition_grid <- function(spec, grid, workers = 1L, checkpoint_dir = NULL, 
           resumed_from_checkpoint = TRUE
         )
         results[[i]] <- checkpoint_result
+        write_progress_marker(progress_dir, condition, duration_sec = 0)
+        if (has_progress_cb) {
+          tryCatch(
+            progress_cb(done = step_idx, total = total_cond, stage = "resumed", condition = condition),
+            error = function(e) NULL
+          )
+        }
         next
       }
       update_run_manifest(
@@ -280,6 +655,19 @@ run_condition_grid <- function(spec, grid, workers = 1L, checkpoint_dir = NULL, 
         error = paste("Invalid checkpoint, rerunning:", conditionMessage(checkpoint_result)),
         resumed_from_checkpoint = FALSE
       )
+    }
+
+    cur_dcid <- row_dcids[[i]]
+    if (use_paired_cache && !identical(cached_dcid, cur_dcid)) {
+      cached_dcid <- cur_dcid
+      cached_data_list <- if (dcid_counts[[as.character(cur_dcid)]] > 1L) {
+        generate_paired_cache(spec, condition, cur_dcid, full_grid)
+      } else {
+        NULL
+      }
+      if (!is.null(cached_data_list) && any(vapply(cached_data_list, is.null, logical(1L)))) {
+        cached_data_list <- NULL
+      }
     }
 
     started <- Sys.time()
@@ -295,9 +683,14 @@ run_condition_grid <- function(spec, grid, workers = 1L, checkpoint_dir = NULL, 
     condition_result <- tryCatch(
       {
         if (workers > 1L && is.null(cluster)) {
-          cluster <- parallel::makeCluster(workers)
+          pkgs <- if (is_custom_spec(spec)) spec$packages else character()
+          cluster <- start_worker_cluster(workers, packages = pkgs)
         }
-        run_condition_replications(spec, condition, cluster = cluster)
+        run_condition_replications(
+          spec, condition, cluster = cluster,
+          full_grid = full_grid,
+          pregenerated_list = if (use_paired_cache) cached_data_list else NULL
+        )
       },
       error = identity
     )
@@ -314,19 +707,27 @@ run_condition_grid <- function(spec, grid, workers = 1L, checkpoint_dir = NULL, 
       stop(conditionMessage(condition_result), call. = FALSE)
     }
     if (!is.null(checkpoint_file)) {
-      saveRDS(condition_result, checkpoint_file)
+      save_rds_atomic(condition_result, checkpoint_file)
     }
+    dur_seq <- as.numeric(difftime(Sys.time(), started, units = "secs"))
     update_run_manifest(
       checkpoint_dir = checkpoint_dir,
       condition_id = condition$condition_id,
       status = "completed",
       finished_at = current_manifest_time(),
-      duration_seconds = as.numeric(difftime(Sys.time(), started, units = "secs")),
+      duration_seconds = dur_seq,
       n_rows = nrow(condition_result),
       error = NA_character_,
       resumed_from_checkpoint = FALSE
     )
     results[[i]] <- condition_result
+    write_progress_marker(progress_dir, condition, duration_sec = dur_seq)
+    if (has_progress_cb) {
+      tryCatch(
+        progress_cb(done = step_idx, total = total_cond, stage = "done", condition = condition),
+        error = function(e) NULL
+      )
+    }
   }
 
   out <- do.call(rbind, results)
@@ -405,7 +806,7 @@ run_simulation_study <- function(spec,
                                  resume = TRUE,
                                  output_dir = NULL,
                                  condition_ids = NULL) {
-  if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
+  if (is_sem_spec(spec)) {
     validate_sem_spec(spec)
     raw <- run_sem_simulation(
       spec = spec,
@@ -417,6 +818,18 @@ run_simulation_study <- function(spec,
     summary <- summarize_sem_results(raw, metrics = spec$metrics)
     truth_map <- sem_truth_map(spec$population_model, spec$fitted_model, std_lv = spec$std_lv)
     missingness <- missingness_diagnostics(raw)
+  } else if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
+    raw <- run_custom_simulation(
+      spec = spec,
+      workers = workers,
+      checkpoint_dir = checkpoint_dir,
+      resume = resume,
+      condition_ids = condition_ids
+    )
+    summary <- summarize_custom_results(raw, metrics = spec$metrics)
+    truth_map <- data.frame()
+    missingness <- data.frame()
   } else {
     validate_ols_spec(spec)
     raw <- run_ols_simulation(

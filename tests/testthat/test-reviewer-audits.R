@@ -89,7 +89,8 @@ test_that("OLS simulations are reproducible across worker counts", {
 
   rownames(one_worker) <- NULL
   rownames(two_workers) <- NULL
-  expect_equal(two_workers, one_worker, tolerance = 1e-12)
+  cmp_cols <- setdiff(names(one_worker), "runtime_sec")
+  expect_equal(two_workers[, cmp_cols, drop = FALSE], one_worker[, cmp_cols, drop = FALSE], tolerance = 1e-12)
 })
 
 test_that("SEM simulations are reproducible across worker counts", {
@@ -122,5 +123,6 @@ test_that("SEM simulations are reproducible across worker counts", {
 
   rownames(one_worker) <- NULL
   rownames(two_workers) <- NULL
-  expect_equal(two_workers, one_worker, tolerance = 1e-12, ignore_attr = TRUE)
+  cmp_cols <- setdiff(names(one_worker), "runtime_sec")
+  expect_equal(two_workers[, cmp_cols, drop = FALSE], one_worker[, cmp_cols, drop = FALSE], tolerance = 1e-12, ignore_attr = TRUE)
 })

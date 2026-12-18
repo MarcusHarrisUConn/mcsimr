@@ -1,39 +1,56 @@
-# mcsimr
+# mcsimr <img src="man/figures/logo.png" align="right" height="139" alt="" />
 
 <!-- badges: start -->
 [![R-CMD-check](https://github.com/MarcusHarrisUConn/mcsimr/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/MarcusHarrisUConn/mcsimr/actions/workflows/R-CMD-check.yaml)
-[![Deploy Shinylive app](https://github.com/MarcusHarrisUConn/mcsimr/actions/workflows/deploy-shinylive.yml/badge.svg)](https://github.com/MarcusHarrisUConn/mcsimr/actions/workflows/deploy-shinylive.yml)
 <!-- badges: end -->
 
-`mcsimr` is a local-first R package and Shiny workbench for Monte Carlo
-simulation studies in the social and behavioral sciences, with `lavaan`/SEM as
-the primary target audience.
+`mcsimr` is a local-first R package and 5-step Shiny workbench (`use_mcsimr_app()`)
+for designing, running, and reporting reproducible Monte Carlo simulation studies
+across structural equation modeling (`lavaan`), item response theory, regression,
+multilevel modeling, classification, and custom R models.
 
-The project now starts from `lavaan`: users can define a population model,
-define a fitted model, set sample-size and estimator conditions, choose the
-number of replications and seed, vary population parameters, impose MCAR
-missingness, MAR missingness, MNAR missingness, request nonnormal generated
-data, define multiple-group SEM starters, apply fitted-model misspecification
-presets, run across local cores, validate the design, retry failed conditions,
-and export APA-style tables, figures, model equations, raw LaTeX, generated
-methods text, and a reproducible Quarto project.
-OLS regression remains available as a special case and as a simpler first
-engine.
+- **Documentation, Tutorials & PDFs:** <https://marcusharrisphd.com/mcsimr/> (includes the Reference Manual PDF and downloadable PDF vignettes in the **PDFs** menu)
+- **Source Code on GitHub:** <https://github.com/MarcusHarrisUConn/mcsimr>
 
-## Live demo
+## Where to Start
 
-After GitHub Pages finishes deploying, the browser demo will be available at:
+| What you want to do | Starting point |
+|---|---|
+| Run your first OLS or SEM Monte Carlo study with MCSE replication planning | `vignette("getting-started", package = "mcsimr")` |
+| Vary SEM factor loadings, correlated residuals, missingness, nonnormality, or competing models | `vignette("sem-conditions", package = "mcsimr")` |
+| Run ordinal WLSMV SEM, the 10-model IRT suite, Rights & Sterba MLM R-squared, or custom R models | `vignette("custom-models", package = "mcsimr")` |
+| Design and run simulations point-and-click with live diagrams, ETA, and code export | `mcsimr::use_mcsimr_app()` |
+| Install optional CRAN engines (`rpart`, `partykit`, `evtree`, `fastcluster`, `lme4`, `mirt`, `ordinal`) | `mcsimr::install_mcsimr_extras()` |
 
-<https://marcusharrisphd.com/mcsimr/>
+## Supported Model Families
 
-Package overview page:
+| Modeling domain & model family | Methodological foundation | Status |
+|---|---|---|
+| Continuous & ordinal `lavaan` SEM (1–6 factors, competing models, longitudinal growth, missingness, nonnormality, multi-group) | Rosseel (2012); Morris, White, & Crowther (2019) | Validated |
+| 10-Model IRT Suite (1PL–4PL, GRM, PCM, RSM, NRM, 2D MIRT, Nonparametric NIRT + ICC/TIF/SEM) & Cross-Paradigm SEM to IRT | Samejima (1969); Masters (1982); Reckase (2009) | Validated |
+| Reliability (Cronbach's alpha vs. McDonald's omega, continuous & ordinal) | McDonald (1999); McNeish (2018) | Validated |
+| OLS regression, Functional Forms & Link Comparisons (linear, logit, probit, cloglog, exponential GLM/nonlinear), Ordinal Logistic & Location-Scale MLE | Agresti (2013); Morris et al. (2019) | Validated |
+| Two-level Multilevel Variance Decomposition ($R^2$) | Rights & Sterba (2019) | Validated |
+| Big Five Mixture vs. Machine Learning (R-native adaptation using fast approximations or CRAN packages `rpart`, `partykit`, `evtree`, `fastcluster`; note: published study fitted mixture models in Mplus) | Harris & McCoach (2025) Big Five DGM | Validated (R-native) |
+| Universal Custom R Studies (any generator, single or paired multi-method analyzer list, external CRAN packages) | Worker-invariant seeding, checkpoints, HPC sharding | Validated |
 
-<https://marcusharrisphd.com/mcsimr/package.html>
+Both **Repeated-Sample Monte Carlo** (`reps > 1`, bias/RMSE/coverage/power/MCSE)
+and **Single Large Pseudo-Population** (`reps = 1`, e.g., `N = 100,000` with
+confusion matrices, PPV, sensitivity, and specificity) paradigms are supported.
 
-The live demo is powered by Shinylive, so it runs entirely in the browser. It is
-meant for small demonstrations and teaching examples. Large simulations should
-run locally or on an HPC system using the package engine, checkpoints, and
-`targets` templates.
+## What the Workbench Looks Like
+
+Launch the interactive 5-step Shiny workbench locally with:
+
+```r
+mcsimr::use_mcsimr_app()
+```
+
+![mcsimr 4-domain model picker and Big Five visual](man/figures/mcsimr-domains-and-models.png)
+
+![mcsimr Dark Mode factor audit and pre-flight design check](man/figures/mcsimr-preflight-dark.png)
+
+![mcsimr live per-condition progress bar and parallel execution](man/figures/mcsimr-live-progress.png)
 
 ## Why this exists
 
@@ -53,14 +70,28 @@ performance metrics, and results that are hard to reproduce.
 
 ## Installation
 
-Install the development version from GitHub:
+Install the released version from CRAN:
+
+```r
+install.packages("mcsimr")
+```
+
+Or install the development version from GitHub:
 
 ```r
 install.packages("remotes")
 remotes::install_github("MarcusHarrisUConn/mcsimr")
 ```
 
-The Shiny workbench also needs `shiny` and `bslib`.
+The Shiny workbench and paper-faithful external engines use optional CRAN
+packages. Check what is installed on your machine and download any missing
+suite packages in one command (or click the **Optional CRAN packages** installer
+inside the Shiny workbench):
+
+```r
+mcsimr::mcsimr_optional_packages()
+mcsimr::install_mcsimr_extras()
+```
 
 ## Run a lavaan simulation
 
@@ -87,7 +118,6 @@ spec <- sem_sim_spec(
   missing_slope = 1,
   skewness = c(0, 1),
   kurtosis = c(0, 2),
-  std_lv = TRUE,
   alpha = 0.05,
   seed = 20260608,
   design_rationale = "Vary sample size, missingness, nonnormality, and focal parameters to evaluate SEM recovery under realistic applied conditions.",
@@ -222,6 +252,54 @@ run_failure_summary(study$run_manifest)
 runtime_estimate_from_manifest(study$run_manifest)
 ```
 
+## Ordinal SEM and custom R models
+
+Ordinal Likert indicators work directly inside `sem_sim_spec()`:
+
+```r
+ord <- sem_model_preset("ordinal_cfa")
+ord_spec <- sem_sim_spec(
+  population_model = ord$population_model,
+  fitted_model = ord$fitted_model,
+  n = c(150, 300),
+  reps = 500,
+  estimator = "WLSMV",
+  ordered = TRUE,
+  ordered_categories = 5,
+  std_lv = TRUE,
+  seed = 20260608
+)
+```
+
+For models beyond `lavaan` and OLS (such as reliability coefficients, multilevel
+variance decomposition, location-scale models, proportional-odds regression, or
+estimators from external packages like `lme4` or `ordinal`), use
+`custom_model_presets()` or `custom_sim_spec()`:
+
+```r
+custom_model_presets()
+
+# Ready-to-run Rights & Sterba (2019) multilevel R-squared simulation
+mlm_spec <- custom_model_preset("multilevel_rights_sterba")$spec
+mlm_study <- run_simulation_study(mlm_spec, workers = 4)
+
+# Or write any custom R generator and estimator
+my_spec <- custom_sim_spec(
+  conditions = list(n = c(50, 150)),
+  generate = function(condition) stats::rnorm(condition$n, mean = 0.25),
+  analyze = function(data, condition) {
+    data.frame(
+      term = "mu",
+      estimate = mean(data),
+      std_error = stats::sd(data) / sqrt(length(data))
+    )
+  },
+  truth = c(mu = 0.25),
+  reps = 500,
+  seed = 20260608
+)
+```
+
 ## Run an OLS simulation
 
 ```r
@@ -276,24 +354,43 @@ library(mcsimr)
 use_mcsimr_app()
 ```
 
-The local app is the right place for larger runs because it uses the package
-engine and can write checkpoints to disk. It now uses a tabbed workflow:
+The local app is built for graduate students, methodology courses, and
+dissertation simulations: it uses the package engine, writes checkpoints to
+disk, offers a one-click high-contrast light/dark theme switch, and guides
+users through a linear **Overview** + 5-step, no-code workflow:
 
-- **Model Builder**: build lavaan SEM syntax from latent variables, indicators,
-  loadings, covariances, structural paths, or SEM presets, then edit raw lavaan
-  syntax. SEM users can vary lavaan population parameters across conditions
-  using parameter rows such as `f =~ y2: 0.60, 0.80` or
-  `dem65 ~ dem60: 0.65, 0.85`, and can cross those factors with sample size,
-  estimator, MCAR/MAR/MNAR missingness, skewness, and excess kurtosis.
-- **Results**: inspect simulation summaries and APA-style tables.
-- **Visualizations**: plot metrics such as bias, RMSE, coverage, power, Type I
-  error, and SEM fit indices.
-- **Run Dashboard**: monitor queued, running, completed, resumed, and failed
-  conditions from the persistent run manifest while checkpoints accumulate on
-  disk.
-- **R Code**: copy the fully reproducible code generated from the current setup.
-- **Quarto Export**: write a runnable Quarto project with code, tables, figures,
-  rendered equations, and raw LaTeX.
+- **Overview**: plain-English introduction to Monte Carlo simulation logic (why
+  researchers run them, how factorial conditions multiply, and a quick-reference
+  guide to all built-in statistical models).
+- **1. Model**: pick a model family from clickable cards (**SEM (`lavaan`)**,
+  **OLS Regression**, **Reliability ($\alpha$ vs. $\omega$)**, **Multilevel
+  Rights & Sterba $R^2$**, **Location-Scale**, or **Ordinal Logistic**) and
+  configure its structure with plain-English form controls, including visual
+  factor/indicator setup, correlated residuals, and ordinal Likert scales (with
+  raw `lavaan` syntax and an optional **Custom R Code** mode tucked cleanly
+  under Advanced).
+- **2. Conditions**: toggle only the methodological factors you want to vary
+  (such as sample size, factor loading levels, measurement error / residual
+  variance, correlated residuals with an omit-from-fitted misspecification
+  toggle, estimators, missingness, nonnormality, or multiple groups) while
+  watching a live factorial multiplier formula (`Factor A × Factor B = N
+  conditions`) and human-labeled condition grid update in real time.
+- **3. Plan & Check**: justify replication counts with the built-in Morris,
+  White, and Crowther (2019) MCSE planner (`plan_replications()`), choose
+  performance metrics with a plain-English glossary, and review automated
+  design validation checks before launching a **Quick Pilot (20 reps)** or full
+  run.
+- **4. Results & Plots**: inspect summary metrics, line plots and heatmaps (with
+  PNG export), formatted APA tables (Word `.doc`, HTML, Markdown, and CSV
+  downloads), convergence/readiness diagnostics, and the checkpoint run
+  manifest.
+- **5. Export**: copy or download the standalone reproducible R script
+  (`simulation_code()`), draft methods paragraph, or a complete rerunnable
+  Quarto project (`.zip`).
+
+A **Quick pilot (20)** button in the sidebar lets users test any design in
+seconds without modifying their planned replication count or overwriting full
+run checkpoints.
 
 For simulations that may run for days or weeks, use checkpoint directories and
 rerun with `resume = TRUE`. Each checkpoint directory now includes
@@ -337,9 +434,9 @@ It should become a transparent, rerunnable research artifact.
 
 ## `targets` workflow
 
-A starter pipeline lives in [`examples/ols-targets/_targets.R`](examples/ols-targets/_targets.R).
-An SEM pipeline starter lives in [`examples/sem-targets/_targets.R`](examples/sem-targets/_targets.R),
-and a SLURM template lives in [`examples/hpc/slurm-mcsimr.sh`](examples/hpc/slurm-mcsimr.sh).
+A starter pipeline lives in [`examples/ols-targets/_targets.R`](https://github.com/MarcusHarrisUConn/mcsimr/blob/main/examples/ols-targets/_targets.R).
+An SEM pipeline starter lives in [`examples/sem-targets/_targets.R`](https://github.com/MarcusHarrisUConn/mcsimr/blob/main/examples/sem-targets/_targets.R),
+and a SLURM template lives in [`examples/hpc/slurm-mcsimr.sh`](https://github.com/MarcusHarrisUConn/mcsimr/blob/main/examples/hpc/slurm-mcsimr.sh).
 
 ```r
 install.packages("targets")
@@ -369,8 +466,7 @@ the Social Sciences*. A simulation should document:
 11. concise tables and figures;
 12. conclusions tied back to the motivating question.
 
-See [`docs/design.md`](docs/design.md) for the platform plan.
-See [`docs/roadmap.md`](docs/roadmap.md) for the current high-impact SEM workbench roadmap.
+Planning notes and the development roadmap are maintained in `dev/design.md` and `dev/roadmap.md` in the GitHub repository.
 
 ## Roadmap
 
@@ -437,8 +533,12 @@ See [`docs/roadmap.md`](docs/roadmap.md) for the current high-impact SEM workben
 
 ## Development status
 
-This is an early research software scaffold. The OLS path works, but the API is
-expected to evolve as the platform grows.
+`mcsimr` is ready for its first CRAN submission (`0.1.0`). Continuous and
+ordinal `lavaan` SEM, OLS regression, and the universal custom R simulation
+engine (`custom_sim_spec()` / `custom_model_presets()`), along with
+checkpointed and sharded execution, Morris, White, and Crowther (2019)
+replication planning, reporting helpers, Quarto export, and the local Shiny
+workbench are implemented and tested.
 
 ## License
 

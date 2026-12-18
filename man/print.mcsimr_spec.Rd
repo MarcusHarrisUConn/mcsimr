@@ -3,25 +3,56 @@
 \name{print.mcsimr_spec}
 \alias{print.mcsimr_spec}
 \alias{print.mcsimr_study}
-\title{Print simulation specifications and study bundles}
+\alias{summary.mcsimr_study}
+\alias{plot.mcsimr_study}
+\alias{print.mcsimr_replication_plan}
+\title{Print, summarize, and plot simulation objects}
 \usage{
 \method{print}{mcsimr_spec}(x, ...)
 
 \method{print}{mcsimr_study}(x, ...)
+
+\method{summary}{mcsimr_study}(object, metrics = NULL, ...)
+
+\method{plot}{mcsimr_study}(
+  x,
+  metric = NULL,
+  type = c("line", "heatmap", "boxplot", "zip", "forest", "diagnostics"),
+  ...
+)
+
+\method{print}{mcsimr_replication_plan}(x, ...)
 }
 \arguments{
-\item{x}{A simulation specification or a simulation study bundle.}
+\item{x, object}{A simulation specification, simulation study bundle, or
+replication plan.}
 
-\item{...}{Unused; included for compatibility with the \code{\link[=print]{print()}} generic.}
+\item{...}{Additional arguments passed to the underlying plot function
+(unused by \code{print()} and \code{summary()}).}
+
+\item{metrics}{Optional character vector of performance metrics to compute
+in \code{summary()}. When \code{NULL}, returns the summary already stored in
+\code{object$summary}.}
+
+\item{metric}{Metric column to draw in \code{plot()} when \code{type} is \code{"line"} or
+\code{"heatmap"}. Defaults to the first available metric in \code{x$summary}.}
+
+\item{type}{Plot type for \code{plot()}: \code{"line"} (calls \code{\link[=plot_metric]{plot_metric()}}),
+\code{"heatmap"} (calls \code{\link[=plot_metric_heatmap]{plot_metric_heatmap()}}), \code{"boxplot"} (calls
+\code{\link[=plot_estimates_boxplot]{plot_estimates_boxplot()}}), \code{"zip"} (calls \code{\link[=plot_zip]{plot_zip()}}), \code{"forest"}
+(calls \code{\link[=plot_metric_forest]{plot_metric_forest()}}), or \code{"diagnostics"} (calls
+\code{\link[=plot_diagnostics]{plot_diagnostics()}}).}
 }
 \value{
-\code{x}, invisibly. Called for the side effect of printing a summary to
-the console.
+\code{print()} returns \code{x} invisibly. \code{summary()} returns a metric
+summary data frame. \code{plot()} returns the plotted file path (or \code{NULL})
+invisibly.
 }
 \description{
 Compact console summaries for the objects returned by \code{\link[=ols_sim_spec]{ols_sim_spec()}},
-\code{\link[=sem_sim_spec]{sem_sim_spec()}}, and \code{\link[=run_simulation_study]{run_simulation_study()}}. The underlying objects are
-ordinary lists, so individual elements remain available with \code{$}.
+\code{\link[=sem_sim_spec]{sem_sim_spec()}}, \code{\link[=run_simulation_study]{run_simulation_study()}}, and \code{\link[=plan_replications]{plan_replications()}}, plus
+\code{summary()} and \code{plot()} methods for study bundles. The underlying objects
+are ordinary lists, so individual elements remain available with \code{$}.
 }
 \examples{
 spec <- ols_sim_spec(n = c(50, 100), reps = 5, betas = c(0.2, 0))
@@ -29,4 +60,8 @@ spec
 
 study <- run_simulation_study(spec)
 study
+summary(study)
+plot(study, metric = "rmse")
+
+plan_replications(target_mcse = 0.01, metric = "coverage")
 }

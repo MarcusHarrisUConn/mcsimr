@@ -34,26 +34,32 @@ sem_model_presets <- function() {
   data.frame(
     name = c(
       "one_factor_cfa",
+      "ordinal_cfa",
       "two_factor_cfa",
       "structural_regression",
       "latent_mediation",
       "latent_growth",
+      "longitudinal_growth_comparison",
       "bollen_political_democracy"
     ),
     title = c(
       "One-factor CFA",
+      "Ordinal CFA (5-category WLSMV)",
       "Two-factor CFA",
       "Latent structural regression",
       "Latent mediation",
       "Latent growth model",
+      "Longitudinal growth comparison (Linear vs. Quadratic vs. Spline vs. Basis)",
       "Bollen political democracy"
     ),
     description = c(
       "A single latent factor measured by four indicators with standardized residual variances.",
+      "A single latent factor measured by four 5-point ordered categorical Likert items fitted with WLSMV.",
       "Two correlated latent factors, each measured by three indicators.",
       "Two latent variables with a structural regression path.",
       "Three latent variables with indirect and direct structural paths.",
       "A four-wave linear growth model with intercept and slope factors.",
+      "A five-wave nonlinear growth population model comparing Linear, Quadratic, Piecewise Spline, and Latent Basis specifications on paired data.",
       "The classic Political Democracy SEM example from lavaan."
     ),
     stringsAsFactors = FALSE
@@ -93,6 +99,38 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         factor_names = "f",
         indicator_map = "f: y1, y2, y3, y4",
         loading_map = "f: 0.70, 0.80, 0.90, 0.50",
+        factor_covariances = "",
+        structural_paths = ""
+      )
+    ),
+    ordinal_cfa = list(
+      name = name,
+      title = "Ordinal CFA (5-category WLSMV)",
+      description = presets$description[presets$name == name],
+      population_model = paste(
+        "f =~ 0.70*y1 + 0.80*y2 + 0.85*y3 + 0.65*y4",
+        "f ~~ 1*f",
+        "y1 ~~ 0.51*y1",
+        "y2 ~~ 0.36*y2",
+        "y3 ~~ 0.2775*y3",
+        "y4 ~~ 0.5775*y4",
+        sep = "\n"
+      ),
+      fitted_model = "f =~ y1 + y2 + y3 + y4",
+      std_lv = TRUE,
+      estimator = "WLSMV",
+      ordered = TRUE,
+      ordered_categories = 5L,
+      parameter_conditions = sem_parameter_conditions(
+        lhs = "f",
+        op = "=~",
+        rhs = "y2",
+        values = list(c(0.60, 0.80))
+      ),
+      builder = list(
+        factor_names = "f",
+        indicator_map = "f: y1, y2, y3, y4",
+        loading_map = "f: 0.70, 0.80, 0.85, 0.65",
         factor_covariances = "",
         structural_paths = ""
       )
@@ -256,6 +294,66 @@ sem_model_preset <- function(name = "one_factor_cfa") {
         indicator_map = "i: y1, y2, y3, y4\ns: y1, y2, y3, y4",
         loading_map = "i: 1, 1, 1, 1\ns: 0, 1, 2, 3",
         factor_covariances = "i ~~ 0.20*s",
+        structural_paths = ""
+      )
+    ),
+    longitudinal_growth_comparison = list(
+      name = name,
+      title = "Longitudinal growth comparison (Linear vs. Quadratic vs. Spline vs. Basis)",
+      description = presets$description[presets$name == name],
+      population_model = paste(
+        "i =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5",
+        "s =~ 0*y1 + 1*y2 + 2*y3 + 3*y4 + 4*y5",
+        "q =~ 0*y1 + 1*y2 + 4*y3 + 9*y4 + 16*y5",
+        "i ~~ 1*i",
+        "s ~~ 0.25*s",
+        "q ~~ 0.04*q",
+        "i ~~ 0.15*s",
+        "i ~~ 0.02*q",
+        "s ~~ 0.03*q",
+        "y1 ~~ 0.50*y1",
+        "y2 ~~ 0.50*y2",
+        "y3 ~~ 0.50*y3",
+        "y4 ~~ 0.50*y4",
+        "y5 ~~ 0.50*y5",
+        sep = "\n"
+      ),
+      fitted_model = c(
+        Quadratic = paste(
+          "i =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5",
+          "s =~ 0*y1 + 1*y2 + 2*y3 + 3*y4 + 4*y5",
+          "q =~ 0*y1 + 1*y2 + 4*y3 + 9*y4 + 16*y5",
+          sep = "\n"
+        ),
+        Linear = paste(
+          "i =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5",
+          "s =~ 0*y1 + 1*y2 + 2*y3 + 3*y4 + 4*y5",
+          sep = "\n"
+        ),
+        Piecewise_Spline = paste(
+          "i =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5",
+          "s1 =~ 0*y1 + 1*y2 + 2*y3 + 2*y4 + 2*y5",
+          "s2 =~ 0*y1 + 0*y2 + 0*y3 + 1*y4 + 2*y5",
+          sep = "\n"
+        ),
+        Latent_Basis = paste(
+          "i =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5",
+          "s =~ 0*y1 + y2 + y3 + y4 + 1*y5",
+          sep = "\n"
+        )
+      ),
+      std_lv = FALSE,
+      parameter_conditions = sem_parameter_conditions(
+        lhs = "q",
+        op = "~~",
+        rhs = "q",
+        values = list(c(0.01, 0.04))
+      ),
+      builder = list(
+        factor_names = "i, s, q",
+        indicator_map = "i: y1, y2, y3, y4, y5\ns: y1, y2, y3, y4, y5\nq: y1, y2, y3, y4, y5",
+        loading_map = "i: 1, 1, 1, 1, 1\ns: 0, 1, 2, 3, 4\nq: 0, 1, 4, 9, 16",
+        factor_covariances = "i ~~ 0.15*s\ni ~~ 0.02*q\ns ~~ 0.03*q",
         structural_paths = ""
       )
     ),

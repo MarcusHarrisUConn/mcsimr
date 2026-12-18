@@ -15,8 +15,8 @@ save_publication_plots(
 )
 }
 \arguments{
-\item{summary}{Metric summary from \code{\link[=summarize_ols_results]{summarize_ols_results()}} or
-\code{\link[=summarize_sem_results]{summarize_sem_results()}}.}
+\item{summary}{Metric summary from \code{\link[=summarize_ols_results]{summarize_ols_results()}},
+\code{\link[=summarize_sem_results]{summarize_sem_results()}}, or \code{\link[=summarize_custom_results]{summarize_custom_results()}}.}
 
 \item{path}{Directory in which to write the PNG files. It is created when
 it does not exist.}

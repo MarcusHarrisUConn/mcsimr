@@ -27,8 +27,8 @@ plot_metric_heatmap(
 plot_diagnostics(diagnostics, path = NULL, width = 900, height = 650)
 }
 \arguments{
-\item{summary}{Metric summary from \code{\link[=summarize_ols_results]{summarize_ols_results()}} or
-\code{\link[=summarize_sem_results]{summarize_sem_results()}}.}
+\item{summary}{Metric summary from \code{\link[=summarize_ols_results]{summarize_ols_results()}},
+\code{\link[=summarize_sem_results]{summarize_sem_results()}}, or \code{\link[=summarize_custom_results]{summarize_custom_results()}}.}
 
 \item{metric}{Name of the metric column to plot.}
 
@@ -46,10 +46,13 @@ device. Missing parent directories are created.}
 device). Called for the side effect of drawing a plot.
 }
 \description{
-\code{plot_metric()} draws a metric against sample size with one line per
-parameter. \code{plot_metric_heatmap()} shows the same metric as a sample size
-by parameter heatmap, averaging over any other design factors.
-\code{plot_diagnostics()} draws a bar chart of diagnostic severities.
+\code{plot_metric()} draws a metric against sample size (or the primary varying
+numeric design factor for custom specifications) with one line per
+parameter (splitting by other varying design factors when up to 12 series
+result, or averaging over them otherwise). \code{plot_metric_heatmap()} shows
+the same metric as a sample size by parameter heatmap, averaging over any
+other design factors. \code{plot_diagnostics()} draws a bar chart of diagnostic
+severities.
 }
 \details{
 The plots use base graphics. With \code{path = NULL} they are drawn on the

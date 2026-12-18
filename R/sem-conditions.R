@@ -11,11 +11,18 @@
 #' @param values A list with one numeric vector of population values per
 #'   parameter.
 #' @param label Optional display labels. Defaults to `"lhs op rhs"`.
+#' @param group Optional character vector of group names of the same length as
+#'   `lhs`. Parameters that share the same `group` name vary together in
+#'   lockstep as a single experimental factor (and must have the same number of
+#'   values), rather than being crossed into all combinations. For example,
+#'   giving all factor loadings `group = "loading_level"` varies them jointly
+#'   across low, medium, and high levels (3 conditions instead of \eqn{3^p}).
+#'   When `NULL` (the default), each parameter varies independently.
 #'
 #' @return A data frame with one row per varied parameter and the columns
-#'   `lhs`, `op`, `rhs`, `label`, and `values` (a list column of numeric
-#'   vectors). Calling the function with no arguments returns a zero-row data
-#'   frame, meaning no parameter is varied.
+#'   `lhs`, `op`, `rhs`, `label`, `group`, and `values` (a list column of
+#'   numeric vectors). Calling the function with no arguments returns a
+#'   zero-row data frame, meaning no parameter is varied.
 #'
 #' @details
 #' Avoid varying a parameter that the fitted model fixes for identification,
@@ -41,33 +48,68 @@ sem_parameter_conditions <- function(lhs = character(),
                                      op = character(),
                                      rhs = character(),
                                      values = list(),
-                                     label = NULL) {
+                                     label = NULL,
+                                     group = NULL) {
   if (length(lhs) == 0L) {
     return(data.frame(
       lhs = character(),
       op = character(),
       rhs = character(),
       label = character(),
+      group = character(),
       values = I(list()),
       stringsAsFactors = FALSE
     ))
   }
-  stopifnot(length(lhs) == length(op), length(op) == length(rhs))
+  if (length(lhs) != length(op) || length(op) != length(rhs)) {
+    stop("`lhs`, `op`, and `rhs` must have the same length.", call. = FALSE)
+  }
   if (!is.list(values)) {
     values <- as.list(values)
   }
   if (length(values) != length(lhs)) {
     stop("`values` must contain one vector of condition values per parameter.", call. = FALSE)
   }
+  values <- lapply(seq_along(values), function(i) {
+    v <- suppressWarnings(as.numeric(values[[i]]))
+    if (!length(v) || any(!is.finite(v))) {
+      stop("Condition values for parameter ", i, " must contain finite numbers.", call. = FALSE)
+    }
+    v
+  })
   if (is.null(label)) {
     label <- paste(lhs, op, rhs)
+  } else if (length(label) != length(lhs)) {
+    stop("`label` must have the same length as `lhs`.", call. = FALSE)
+  }
+  if (is.null(group)) {
+    group <- paste0("param_", seq_along(lhs))
+  } else {
+    if (length(group) == 1L) {
+      group <- rep(as.character(group), length(lhs))
+    }
+    if (!is.character(group) || length(group) != length(lhs) || any(is.na(group)) || any(!nzchar(trimws(group)))) {
+      stop("`group` must be NULL or a character vector of non-empty group names matching `lhs`.", call. = FALSE)
+    }
+    group <- trimws(as.character(group))
+  }
+  for (g in unique(group)) {
+    idx <- which(group == g)
+    lens <- vapply(values[idx], length, integer(1L))
+    if (length(unique(lens)) > 1L) {
+      stop(
+        "Parameters sharing group `", g, "` must have the same number of condition values.",
+        call. = FALSE
+      )
+    }
   }
   data.frame(
     lhs = as.character(lhs),
     op = as.character(op),
     rhs = as.character(rhs),
     label = as.character(label),
-    values = I(lapply(values, as.numeric)),
+    group = as.character(group),
+    values = I(values),
     stringsAsFactors = FALSE
   )
 }
@@ -88,6 +130,7 @@ normalize_sem_parameter_conditions <- function(parameter_conditions = NULL) {
   if (is.null(label)) {
     label <- paste(parameter_conditions$lhs, parameter_conditions$op, parameter_conditions$rhs)
   }
+  group <- parameter_conditions$group
   values <- parameter_conditions$values
   if (!is.list(values)) {
     values <- lapply(values, function(x) {
@@ -103,7 +146,8 @@ normalize_sem_parameter_conditions <- function(parameter_conditions = NULL) {
     op = parameter_conditions$op,
     rhs = parameter_conditions$rhs,
     values = values,
-    label = label
+    label = label,
+    group = group
   )
 }
 
@@ -125,9 +169,12 @@ apply_sem_parameter_conditions <- function(population_model, parameter_condition
 
   for (i in seq_len(nrow(parameter_conditions))) {
     value <- condition[[cols[[i]]]]
-    hit <- tab$lhs == parameter_conditions$lhs[[i]] &
-      tab$op == parameter_conditions$op[[i]] &
-      tab$rhs == parameter_conditions$rhs[[i]]
+    target_key <- sem_canonical_key(
+      parameter_conditions$lhs[[i]],
+      parameter_conditions$op[[i]],
+      parameter_conditions$rhs[[i]]
+    )
+    hit <- sem_canonical_key(tab$lhs, tab$op, tab$rhs) == target_key
     if (!any(hit)) {
       stop(
         "Parameter condition not found in population model: ",
@@ -241,11 +288,15 @@ sem_design_summary <- function(spec) {
   grid <- sem_condition_grid(spec)
   parameter_conditions <- normalize_sem_parameter_conditions(spec$parameter_conditions)
   parameter_grid_size <- if (nrow(parameter_conditions)) {
-    prod(vapply(parameter_conditions$values, length, integer(1L)))
+    grps <- unique(parameter_conditions$group)
+    prod(vapply(grps, function(g) {
+      length(parameter_conditions$values[[which(parameter_conditions$group == g)[[1L]]]])
+    }, integer(1L)))
   } else {
     1L
   }
 
+  total_fits <- as.numeric(nrow(grid)) * as.numeric(spec$reps)
   data.frame(
     factor = c(
       "Sample sizes",
@@ -269,7 +320,7 @@ sem_design_summary <- function(spec) {
       nrow(parameter_conditions),
       parameter_grid_size,
       nrow(grid),
-      nrow(grid) * spec$reps
+      total_fits
     ),
     values = c(
       sem_design_values(spec$n),
@@ -285,7 +336,7 @@ sem_design_summary <- function(spec) {
         "none"
       },
       as.character(nrow(grid)),
-      as.character(nrow(grid) * spec$reps)
+      format(total_fits, scientific = FALSE, trim = TRUE)
     ),
     stringsAsFactors = FALSE
   )
@@ -307,11 +358,14 @@ sem_design_warnings <- function(spec) {
     )
   }
 
-  total_fits <- nrow(grid) * spec$reps
-  if (total_fits >= 10000L) {
+  total_fits <- as.numeric(nrow(grid)) * as.numeric(spec$reps)
+  if (total_fits >= 10000) {
     add_message(
       "warning",
-      paste0("This design schedules ", total_fits, " fitted models. Use checkpoints, parallel workers, and preferably targets or HPC sharding.")
+      paste0(
+        "This design schedules ", format(total_fits, scientific = FALSE, trim = TRUE),
+        " fitted models. Use checkpoints, parallel workers, and preferably targets or HPC sharding."
+      )
     )
   }
   if (spec$reps < 100L) {
@@ -338,10 +392,26 @@ sem_design_warnings <- function(spec) {
       "MAR missingness has no driver variable set; mcsimr will use the first generated variable that is not a missingness target."
     )
   }
+  if ("mar" %in% spec$missing_mechanism && !is.null(spec$missing_driver) &&
+      !is.null(spec$missing_targets) && spec$missing_driver %in% spec$missing_targets) {
+    add_message(
+      "warning",
+      paste0(
+        "MAR missing_driver (`", spec$missing_driver,
+        "`) is also listed in `missing_targets`, which makes missingness on that variable MNAR."
+      )
+    )
+  }
   if (any(spec$missing_rate >= 0.40)) {
     add_message(
       "warning",
       "At least one missing-data condition removes 40% or more of targeted cells. Monitor convergence and admissibility closely."
+    )
+  }
+  if (!is.null(spec$ordered) && any(toupper(spec$estimator) %in% c("ML", "MLR", "MLM", "MLMV", "MLMVS", "GLS"))) {
+    add_message(
+      "warning",
+      "Ordered categorical indicators are enabled alongside a continuous ML/GLS estimator. Consider WLSMV or DWLS for ordinal SEM."
     )
   }
   scale_mismatches <- sem_scale_mismatches(spec)
@@ -402,7 +472,8 @@ sem_scale_mismatches <- function(spec) {
   )
 
   rows <- lapply(which(constraint), function(i) {
-    same <- function(tab) tab$lhs == fitted$lhs[[i]] & tab$op == fitted$op[[i]] & tab$rhs == fitted$rhs[[i]]
+    target_key <- sem_canonical_key(fitted$lhs[[i]], fitted$op[[i]], fitted$rhs[[i]])
+    same <- function(tab) sem_canonical_key(tab$lhs, tab$op, tab$rhs) == target_key
     values <- c(population$ustart[same(population)], unlist(varied$values[same(varied)]))
     values <- unique(values[!is.na(values)])
     values <- values[abs(values - fitted$ustart[[i]]) > 1e-8]

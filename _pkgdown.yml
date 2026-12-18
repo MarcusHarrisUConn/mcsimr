@@ -1,81 +1,128 @@
 url: https://marcusharrisphd.com/mcsimr/
+
 template:
   bootstrap: 5
+  bootswatch: flatly
+  math-rendering: mathjax
   bslib:
     primary: "#7A0610"
+    secondary: "#4A5264"
+    base_font:
+      google: Source Sans Pro
+    heading_font:
+      google: Source Serif 4
+
+home:
+  title: "mcsimr: Monte Carlo Simulation Studies in R"
+  description: >
+    Local-first R package and 5-step Shiny workbench for designing, running,
+    and reporting Monte Carlo simulation studies across SEM, IRT, regression,
+    multilevel, classification, and custom R models.
+
 navbar:
   structure:
-    left: [intro, reference, articles, news]
-    right: [github]
+    left: [intro, tutorials, reference, pdfs, news]
+    right: [search, github]
   components:
-    articles:
-      text: Articles
+    intro:
+      text: Get started
+      href: articles/getting-started.html
+    tutorials:
+      text: Tutorials
       menu:
-      - text: Getting started
+      - text: Step-by-Step Walkthroughs
+      - text: "1. Getting Started: Your First Simulation"
         href: articles/getting-started.html
-      - text: SEM parameter conditions
+      - text: "2. SEM Parameter & Misspecification Conditions"
         href: articles/sem-conditions.html
+      - text: "3. Ordinal SEM, IRT & Custom R Models"
+        href: articles/custom-models.html
+    pdfs:
+      text: PDFs
+      menu:
+      - text: Reference Manual (PDF)
+        href: pdf/mcsimr-manual.pdf
+      - text: Getting Started Vignette (PDF)
+        href: pdf/getting-started.pdf
+      - text: SEM Conditions Vignette (PDF)
+        href: pdf/sem-conditions.pdf
+      - text: Ordinal SEM, IRT & Custom Models (PDF)
+        href: pdf/custom-models.pdf
+
 articles:
-  - title: Tutorials
-    contents:
-      - getting-started
-      - sem-conditions
+- title: Tutorials
+  navbar: ~
+  contents:
+  - getting-started
+  - sem-conditions
+  - custom-models
+
 reference:
-  - title: Package overview
-    contents:
-      - mcsimr-package
-  - title: Simulation specifications
-    contents:
-      - ols_sim_spec
-      - sem_sim_spec
-      - print.mcsimr_spec
-      - metric_catalog
-      - default_design_rationale
-  - title: SEM models and conditions
-    contents:
-      - sem_model_presets
-      - sem_parameter_conditions
-      - sem_model_parameters
-      - sem_misspecification_presets
-      - sem_condition_grid
-      - sem_truth_map
-  - title: Design review
-    contents:
-      - validate_simulation_design
-      - simulation_readiness
-      - readiness_decision
-      - sem_design_summary
-  - title: Run simulations
-    contents:
-      - run_simulation_study
-      - run_ols_simulation
-      - run_replication
-      - available_cores
-      - simulation_condition_grid
-      - condition_shards
-      - run_simulation_shard
-      - collect_checkpoint_results
-      - retry_failed_conditions
-      - run_manifest_path
-      - run_failure_summary
-  - title: Summaries, tables, and figures
-    contents:
-      - summarize_ols_results
-      - apa_metric_table
-      - write_apa_tables
-      - plot_metric
-      - save_metric_plots
-  - title: Diagnostics and reporting
-    contents:
-      - simulation_diagnostics
-      - missingness_diagnostics
-      - publication_checklist
-      - publication_recommendations
-      - publication_summary_text
-      - simulation_methods_text
-      - sem_model_latex
-  - title: Reproducibility and export
-    contents:
-      - reproducibility_manifest
-      - export_quarto_project
-      - use_mcsimr_app
+- title: Package overview & Shiny workbench
+  contents:
+  - mcsimr-package
+  - use_mcsimr_app
+  - mcsimr_optional_packages
+- title: Simulation specifications & model presets
+  contents:
+  - ols_sim_spec
+  - ols_model_presets
+  - sem_sim_spec
+  - custom_sim_spec
+  - custom_model_presets
+  - print.mcsimr_spec
+  - metric_catalog
+  - default_design_rationale
+- title: SEM models & parameter conditions
+  contents:
+  - sem_model_presets
+  - sem_parameter_conditions
+  - sem_model_parameters
+  - sem_misspecification_presets
+  - sem_condition_grid
+  - sem_truth_map
+- title: Design review & replication planning
+  contents:
+  - validate_simulation_design
+  - simulation_readiness
+  - readiness_decision
+  - plan_replications
+  - sem_design_summary
+- title: Execution, parallelism, checkpoints & HPC sharding
+  contents:
+  - run_simulation_study
+  - run_ols_simulation
+  - run_replication
+  - available_cores
+  - simulation_condition_grid
+  - condition_shards
+  - run_simulation_shard
+  - collect_checkpoint_results
+  - retry_failed_conditions
+  - run_manifest_path
+  - run_failure_summary
+- title: Summaries, tables & visual diagnostics
+  contents:
+  - summarize_ols_results
+  - apa_metric_table
+  - write_apa_tables
+  - plot_metric
+  - plot_estimates_boxplot
+  - plot_sem_diagram
+  - plot_functional_forms
+  - irt_information_summary
+  - save_metric_plots
+- title: Diagnostics, equations & publication reporting
+  contents:
+  - simulation_diagnostics
+  - missingness_diagnostics
+  - publication_checklist
+  - publication_recommendations
+  - publication_summary_text
+  - simulation_methods_text
+  - sem_model_latex
+- title: Reproducibility & Quarto export
+  contents:
+  - reproducibility_manifest
+  - simulation_code
+  - export_quarto_project

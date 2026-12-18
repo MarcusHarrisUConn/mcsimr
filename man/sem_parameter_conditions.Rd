@@ -9,7 +9,8 @@ sem_parameter_conditions(
   op = character(),
   rhs = character(),
   values = list(),
-  label = NULL
+  label = NULL,
+  group = NULL
 )
 }
 \arguments{
@@ -21,12 +22,20 @@ loading of \code{y2} on \code{f}.}
 parameter.}
 
 \item{label}{Optional display labels. Defaults to \code{"lhs op rhs"}.}
+
+\item{group}{Optional character vector of group names of the same length as
+\code{lhs}. Parameters that share the same \code{group} name vary together in
+lockstep as a single experimental factor (and must have the same number of
+values), rather than being crossed into all combinations. For example,
+giving all factor loadings \code{group = "loading_level"} varies them jointly
+across low, medium, and high levels (3 conditions instead of \eqn{3^p}).
+When \code{NULL} (the default), each parameter varies independently.}
 }
 \value{
 A data frame with one row per varied parameter and the columns
-\code{lhs}, \code{op}, \code{rhs}, \code{label}, and \code{values} (a list column of numeric
-vectors). Calling the function with no arguments returns a zero-row data
-frame, meaning no parameter is varied.
+\code{lhs}, \code{op}, \code{rhs}, \code{label}, \code{group}, and \code{values} (a list column of
+numeric vectors). Calling the function with no arguments returns a
+zero-row data frame, meaning no parameter is varied.
 }
 \description{
 Describes which parameters of the population model take several values.

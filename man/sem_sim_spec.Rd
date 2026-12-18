@@ -23,6 +23,9 @@ sem_sim_spec(
   skewness = 0,
   kurtosis = 0,
   missing = "listwise",
+  ordered = NULL,
+  ordered_categories = NULL,
+  ordered_thresholds = NULL,
   std_lv = TRUE,
   alpha = 0.05,
   seed = 20260608,
@@ -39,7 +42,12 @@ sem_sim_spec(
 \item{population_model}{lavaan model syntax, as a single string, with
 numeric population values. Used to generate the data.}
 
-\item{fitted_model}{lavaan model syntax fitted to each simulated data set.}
+\item{fitted_model}{Either a single lavaan model syntax string fitted to
+each simulated data set, or a named character vector of two or more
+competing lavaan models (for example \code{c(correct = "...", misspecified = "...")}).
+When multiple named models are provided, \code{fitted_model} becomes a
+manipulated condition factor and all competing models are fitted to the
+exact same simulated data sets.}
 
 \item{n}{Sample size condition or conditions. Each value must exceed 1.}
 
@@ -58,8 +66,8 @@ several values to cross them as conditions.}
 \code{"none"}, \code{"mcar"}, \code{"mar"}, or \code{"mnar"}.}
 
 \item{missing_targets}{Observed variables that receive missing values. When
-\code{NULL}, all generated variables are targets (all but the first for
-\code{"mar"}).}
+\code{NULL}, all generated indicator variables are targets (excluding any
+\code{group_variable}, and excluding the driver variable for \code{"mar"}).}
 
 \item{missing_driver}{Observed variable that drives \code{"mar"} missingness.
 When \code{NULL}, the first generated variable that is not a target is used.}
@@ -85,6 +93,24 @@ condition or conditions, passed to \code{\link[lavaan:simulateData]{lavaan::simu
 
 \item{missing}{lavaan missing-data handling, such as \code{"listwise"} or
 \code{"fiml"}.}
+
+\item{ordered}{Optional ordinal/categorical indicator setting passed to
+\code{\link[lavaan:sem]{lavaan::sem()}}. Supply \code{NULL} (or \code{FALSE}) for continuous indicators,
+\code{TRUE} to treat all observed indicators as ordered categorical, or a
+character vector of indicator names. When the population model does not
+include explicit lavaan threshold syntax (\code{|}), simulated continuous
+indicators are discretized into ordered categories using
+\code{ordered_thresholds} or equal-probability normal quantiles for
+\code{ordered_categories}. Use a categorical estimator such as \code{"WLSMV"} or
+\code{"DWLS"}.}
+
+\item{ordered_categories}{Optional integer (>= 2) number of ordered
+categories used when \code{ordered} is set and \code{ordered_thresholds} is \code{NULL}
+(defaults to \code{5L} when \code{ordered} is active).}
+
+\item{ordered_thresholds}{Optional strictly increasing numeric vector of
+population thresholds used to categorize ordered indicators (for example
+\code{c(-1.5, -0.5, 0.5, 1.5)} for symmetric 5-category items).}
 
 \item{std_lv}{Whether latent variables are identified by fixing their
 variances to one (\code{std.lv = TRUE} in lavaan).}

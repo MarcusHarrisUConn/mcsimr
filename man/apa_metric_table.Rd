@@ -15,7 +15,9 @@ apa_metric_table(
 \item{summary}{Metric summary from \code{\link[=summarize_ols_results]{summarize_ols_results()}} or
 \code{\link[=summarize_sem_results]{summarize_sem_results()}}.}
 
-\item{metrics}{Metrics to include as columns.}
+\item{metrics}{Metrics to include as columns. When omitted, defaults to
+\code{default_metrics("sem")} for SEM summaries and \code{default_metrics("ols")}
+for OLS summaries.}
 
 \item{digits}{Number of decimal places.}
 

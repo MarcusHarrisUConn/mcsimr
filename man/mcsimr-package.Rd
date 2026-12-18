@@ -13,21 +13,26 @@ step with one another.
 \section{Workflow}{
 
 \enumerate{
-\item Describe the design with \code{\link[=ols_sim_spec]{ols_sim_spec()}} or \code{\link[=sem_sim_spec]{sem_sim_spec()}}.
-\item Review it with \code{\link[=validate_simulation_design]{validate_simulation_design()}} and
-\code{\link[=simulation_readiness]{simulation_readiness()}}.
-\item Run it with \code{\link[=run_simulation_study]{run_simulation_study()}}, optionally with parallel workers
-and checkpoints. Large designs can be split with
+\item Start from a template with \code{\link[=sem_model_presets]{sem_model_presets()}}, \code{\link[=ols_model_presets]{ols_model_presets()}},
+or \code{\link[=custom_model_presets]{custom_model_presets()}}, or build a specification directly with
+\code{\link[=sem_sim_spec]{sem_sim_spec()}} (continuous or ordinal/categorical), \code{\link[=ols_sim_spec]{ols_sim_spec()}},
+or \code{\link[=custom_sim_spec]{custom_sim_spec()}} (any R data generator and model estimator).
+\item Review the design with \code{\link[=validate_simulation_design]{validate_simulation_design()}} and
+\code{\link[=simulation_readiness]{simulation_readiness()}}, and justify replication counts with
+\code{\link[=plan_replications]{plan_replications()}}.
+\item Run a quick pilot or full study with \code{\link[=run_simulation_study]{run_simulation_study()}}, optionally
+with parallel workers and checkpoints. Large designs can be split with
 \code{\link[=run_simulation_shard]{run_simulation_shard()}}.
-\item Inspect \code{study$summary}, \code{\link[=simulation_diagnostics]{simulation_diagnostics()}}, and the plots from
+\item Inspect \code{summary(study)}, \code{\link[=simulation_diagnostics]{simulation_diagnostics()}}, and \code{plot(study)} /
 \code{\link[=plot_metric]{plot_metric()}}.
-\item Report it with \code{\link[=apa_metric_table]{apa_metric_table()}}, \code{\link[=simulation_methods_text]{simulation_methods_text()}},
-\code{\link[=reproducibility_manifest]{reproducibility_manifest()}}, or a complete rerunnable project from
+\item Report and share the study with \code{\link[=apa_metric_table]{apa_metric_table()}},
+\code{\link[=simulation_methods_text]{simulation_methods_text()}}, \code{\link[=reproducibility_manifest]{reproducibility_manifest()}},
+\code{\link[=simulation_code]{simulation_code()}}, or a rerunnable project from
 \code{\link[=export_quarto_project]{export_quarto_project()}}.
 }
 
-The same workflow is available without code through the Shiny app started
-by \code{\link[=use_mcsimr_app]{use_mcsimr_app()}}.
+The same workflow is available without code through the interactive 'shiny'
+workbench started by \code{\link[=use_mcsimr_app]{use_mcsimr_app()}}.
 }
 
 \section{Reproducibility}{

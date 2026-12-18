@@ -51,7 +51,7 @@ read_run_manifest <- function(checkpoint_dir) {
   manifest
 }
 
-initialize_run_manifest <- function(grid, checkpoint_dir) {
+initialize_run_manifest <- function(grid, checkpoint_dir, resume = FALSE) {
   if (is.null(checkpoint_dir)) {
     return(NULL)
   }
@@ -73,6 +73,33 @@ initialize_run_manifest <- function(grid, checkpoint_dir) {
     ),
     grid[setdiff(names(grid), "condition_id")]
   )
+
+  if (isTRUE(resume)) {
+    existing <- tryCatch(read_run_manifest(checkpoint_dir), error = function(e) data.frame())
+    if (nrow(existing) && "condition_id" %in% names(existing)) {
+      keep_cols <- intersect(
+        c(
+          "status", "started_at", "finished_at", "duration_seconds",
+          "attempts", "n_rows", "error", "resumed_from_checkpoint", "updated_at"
+        ),
+        names(existing)
+      )
+      matched <- match(manifest$condition_id, existing$condition_id)
+      has_prior <- !is.na(matched)
+      if (any(has_prior)) {
+        for (col in keep_cols) {
+          manifest[[col]][has_prior] <- existing[[col]][matched[has_prior]]
+        }
+      }
+      extra <- existing[!existing$condition_id %in% manifest$condition_id, , drop = FALSE]
+      if (nrow(extra) && setequal(names(extra), names(manifest))) {
+        manifest <- rbind(manifest, extra[, names(manifest), drop = FALSE])
+        manifest <- manifest[order(manifest$condition_id), , drop = FALSE]
+        rownames(manifest) <- NULL
+      }
+    }
+  }
+
   write_run_manifest(manifest, checkpoint_dir)
   manifest
 }
@@ -83,8 +110,24 @@ write_run_manifest <- function(manifest, checkpoint_dir) {
     return(invisible(manifest))
   }
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  utils::write.csv(manifest, path, row.names = FALSE, na = "")
+  tmp <- tempfile(pattern = ".manifest-", tmpdir = dirname(path), fileext = ".csv")
+  on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
+  utils::write.csv(manifest, tmp, row.names = FALSE, na = "")
+  if (!file.rename(tmp, path)) {
+    utils::write.csv(manifest, path, row.names = FALSE, na = "")
+  }
   invisible(manifest)
+}
+
+save_rds_atomic <- function(object, path) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  tmp <- tempfile(pattern = ".checkpoint-", tmpdir = dirname(path), fileext = ".rds")
+  on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
+  saveRDS(object, tmp)
+  if (!file.rename(tmp, path)) {
+    saveRDS(object, path)
+  }
+  invisible(path)
 }
 
 update_run_manifest <- function(checkpoint_dir,

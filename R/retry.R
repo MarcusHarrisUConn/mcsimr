@@ -26,6 +26,14 @@ retry_failed_conditions <- function(spec,
                                     checkpoint_dir,
                                     workers = 1L,
                                     condition_ids = NULL) {
+  if (is_sem_spec(spec)) {
+    validate_sem_spec(spec)
+  } else if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
+  } else {
+    validate_ols_spec(spec)
+  }
+  workers <- normalize_workers(workers)
   if (is.null(checkpoint_dir) || !dir.exists(checkpoint_dir)) {
     stop("Checkpoint directory does not exist.", call. = FALSE)
   }
@@ -35,17 +43,16 @@ retry_failed_conditions <- function(spec,
   }
   failed <- manifest[manifest$status == "failed", , drop = FALSE]
   if (!is.null(condition_ids)) {
-    failed <- failed[failed$condition_id %in% condition_ids, , drop = FALSE]
+    failed <- failed[failed$condition_id %in% as.integer(condition_ids), , drop = FALSE]
   }
   if (!nrow(failed)) {
     return(invisible(data.frame()))
   }
 
-  grid <- if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
-    sem_condition_grid(spec)
-  } else {
-    condition_grid(spec)
-  }
+  grid <- simulation_condition_grid(spec)
+
+  cluster <- NULL
+  on.exit(if (!is.null(cluster)) parallel::stopCluster(cluster), add = TRUE)
 
   results <- vector("list", nrow(failed))
   for (i in seq_len(nrow(failed))) {
@@ -69,7 +76,13 @@ retry_failed_conditions <- function(spec,
       increment_attempt = TRUE
     )
     result <- tryCatch(
-      run_condition_replications(spec, condition, workers = workers),
+      {
+        if (workers > 1L && is.null(cluster)) {
+          pkgs <- if (is_custom_spec(spec)) spec$packages else character()
+          cluster <- start_worker_cluster(workers, packages = pkgs)
+        }
+        run_condition_replications(spec, condition, cluster = cluster)
+      },
       error = identity
     )
     if (inherits(result, "error")) {
@@ -83,7 +96,7 @@ retry_failed_conditions <- function(spec,
       )
       next
     }
-    saveRDS(result, checkpoint_file)
+    save_rds_atomic(result, checkpoint_file)
     update_run_manifest(
       checkpoint_dir,
       condition_id,

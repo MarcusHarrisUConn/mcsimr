@@ -6,14 +6,14 @@
 \alias{default_interpretation_plan}
 \title{Default rationale text for simulation specifications}
 \usage{
-default_design_rationale(model = c("ols", "sem"))
+default_design_rationale(model = c("ols", "sem", "custom"))
 
-default_metric_rationale(model = c("ols", "sem"))
+default_metric_rationale(model = c("ols", "sem", "custom"))
 
-default_interpretation_plan(model = c("ols", "sem"))
+default_interpretation_plan(model = c("ols", "sem", "custom"))
 }
 \arguments{
-\item{model}{Simulation model family, either \code{"ols"} or \code{"sem"}.}
+\item{model}{Simulation model family: \code{"ols"}, \code{"sem"}, or \code{"custom"}.}
 }
 \value{
 A character string of length one.
@@ -27,8 +27,9 @@ rationale is carried into the reporting checklist and the exported reports.
 \examples{
 default_design_rationale("ols")
 default_metric_rationale("sem")
-default_interpretation_plan("sem")
+default_interpretation_plan("custom")
 }
 \seealso{
-\code{\link[=ols_sim_spec]{ols_sim_spec()}}, \code{\link[=sem_sim_spec]{sem_sim_spec()}}, \code{\link[=publication_checklist]{publication_checklist()}}
+\code{\link[=ols_sim_spec]{ols_sim_spec()}}, \code{\link[=sem_sim_spec]{sem_sim_spec()}}, \code{\link[=custom_sim_spec]{custom_sim_spec()}},
+\code{\link[=publication_checklist]{publication_checklist()}}
 }

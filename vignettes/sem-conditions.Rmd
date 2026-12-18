@@ -116,6 +116,9 @@ pilot$summary[1:6, c("n", "term", "true_value", "mean_estimate", "bias", "covera
 
 truth <- sem_truth_map(spec$population_model, spec$fitted_model, std_lv = spec$std_lv)
 truth[truth$op == "~~" & truth$lhs %in% c("x", "m", "y"), c("lhs", "op", "rhs", "free", "true_value")]
+
+# Use the pilot's empirical SEs and convergence to plan final replications
+plan_replications(target_mcse = 0.01, metric = "bias", pilot = pilot)
 ```
 
 ## Add misspecification and groups

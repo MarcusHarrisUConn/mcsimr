@@ -29,10 +29,22 @@ export_quarto_project <- function(spec,
                                   overwrite = FALSE,
                                   workers = 1L,
                                   checkpoint_dir = "results/checkpoints") {
-  if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
+  if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(trimws(path))) {
+    stop("`path` must be a non-empty directory path.", call. = FALSE)
+  }
+  if (any(charToRaw(path) == as.raw(0L)) || grepl("[[:cntrl:]]", path)) {
+    stop("`path` contains an invalid control character.", call. = FALSE)
+  }
+  if (is_sem_spec(spec)) {
     validate_sem_spec(spec)
+  } else if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
   } else {
     validate_ols_spec(spec)
+  }
+  workers <- normalize_workers(workers)
+  if (!is.null(checkpoint_dir)) {
+    checkpoint_dir <- validate_scalar_string(checkpoint_dir, "checkpoint_dir")
   }
   if (dir.exists(path) && !overwrite) {
     stop("Export path already exists. Use overwrite = TRUE to replace template files.", call. = FALSE)
@@ -50,7 +62,7 @@ export_quarto_project <- function(spec,
     writeLines(default_simulation_script(), file.path(path, "R", "simulation.R"))
   }
 
-  yaml::write_yaml(unclass(spec), file.path(path, "spec.yml"))
+  yaml::write_yaml(spec_for_yaml(spec), file.path(path, "spec.yml"))
   saveRDS(spec, file.path(path, "spec.rds"))
   writeLines(c(
     "library(mcsimr)",
@@ -58,9 +70,9 @@ export_quarto_project <- function(spec,
     "spec <- readRDS('spec.rds')",
     "dir.create('results', showWarnings = FALSE)",
     sprintf(
-      "study <- run_simulation_study(spec, workers = %d, checkpoint_dir = '%s', output_dir = 'results')",
+      "study <- run_simulation_study(spec, workers = %dL, checkpoint_dir = %s, output_dir = 'results')",
       workers,
-      checkpoint_dir
+      deparse1(checkpoint_dir)
     ),
     "results <- study$raw_results",
     "summary <- study$summary",
@@ -105,7 +117,7 @@ export_quarto_project <- function(spec,
 default_index_qmd <- function() {
   c(
     "---",
-    "title: 'OLS Monte Carlo Simulation'",
+    "title: 'Monte Carlo Simulation Report'",
     "format: html",
     "execute:",
     "  echo: true",

@@ -20,12 +20,19 @@
 #' publication_checklist(spec)
 #' @export
 publication_checklist <- function(spec) {
-  if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
+  if (is_sem_spec(spec)) {
     validate_sem_spec(spec)
     model_detail <- "Population and fitted lavaan model syntax are stored in the simulation spec."
     condition_detail <- paste(
       "Crossed conditions include sample size, estimator, missingness, nonnormality,",
       "and any SEM parameter conditions."
+    )
+  } else if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
+    model_detail <- paste("Custom model (`generate` and `analyze` functions stored in spec):", spec$model_label)
+    condition_detail <- paste(
+      "Manipulated condition factors:",
+      paste(spec$condition_cols, collapse = ", ")
     )
   } else {
     validate_ols_spec(spec)
@@ -57,13 +64,13 @@ publication_checklist <- function(spec) {
       "Tie conclusions to the research question and design limits."
     ),
     status = c(
-      if (nzchar(spec$research_question)) "complete" else "review",
+      if (has_text(spec$research_question)) "complete" else "review",
       "complete",
-      if (!is.null(spec$design_rationale) && nzchar(spec$design_rationale)) "complete" else "review",
-      if (!is.null(spec$seed) && is.finite(spec$seed)) "complete" else "review",
+      if (has_text(spec$design_rationale)) "complete" else "review",
+      if (!is.null(spec$seed) && length(spec$seed) == 1L && is.finite(spec$seed)) "complete" else "review",
       "complete",
-      if (length(spec$metrics) && !is.null(spec$metric_rationale) && nzchar(spec$metric_rationale)) "complete" else "review",
-      if (!is.null(spec$interpretation_plan) && nzchar(spec$interpretation_plan)) "complete" else "review",
+      if (length(spec$metrics) && has_text(spec$metric_rationale)) "complete" else "review",
+      if (has_text(spec$interpretation_plan)) "complete" else "review",
       "complete",
       "review"
     ),
@@ -114,16 +121,19 @@ publication_checklist <- function(spec) {
 #' unlink(path)
 #' @export
 reproducibility_manifest <- function(spec, raw_results = NULL, summary = NULL) {
-  if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
+  if (is_sem_spec(spec)) {
     validate_sem_spec(spec)
+  } else if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
   } else {
     validate_ols_spec(spec)
   }
 
-  package_names <- c(
+  extra_pkgs <- if (is_custom_spec(spec)) spec$packages else character()
+  package_names <- unique(c(
     "mcsimr", "lavaan", "parallelly", "withr", "yaml", "shiny", "bslib",
-    "knitr", "rmarkdown", "targets", "tarchetypes", "quarto", "testthat"
-  )
+    "knitr", "rmarkdown", "targets", "quarto", "testthat", extra_pkgs
+  ))
   package_versions <- stats::setNames(
     lapply(package_names, function(pkg) {
       tryCatch(
@@ -216,53 +226,69 @@ simulation_diagnostics <- function(results, summary, spec = NULL) {
     if (failed > 0L) "Some replications returned errors; inspect raw results and run manifests." else "No replication errors were recorded."
   )
 
+  safe_stat <- function(x, fn) {
+    vals <- x[is.finite(x)]
+    if (!length(vals)) return(NA_real_)
+    fn(vals)
+  }
+  fmt_stat <- function(x, digits = 3L) {
+    if (!is.finite(x)) return("NA")
+    as.character(round(x, digits))
+  }
+
   if ("convergence_rate" %in% names(summary)) {
-    min_convergence <- suppressWarnings(min(summary$convergence_rate, na.rm = TRUE))
+    min_convergence <- safe_stat(summary$convergence_rate, min)
     add(
       if (is.finite(min_convergence) && min_convergence >= 0.95) "ok" else "warning",
       "minimum convergence",
-      round(min_convergence, 3),
+      fmt_stat(min_convergence, 3L),
       "Conditions with convergence below .95 usually need explanation or redesign."
     )
   }
 
   if ("coverage" %in% names(summary)) {
     nominal <- if (!is.null(spec) && !is.null(spec$alpha)) 1 - spec$alpha else 0.95
-    max_deviation <- suppressWarnings(max(abs(summary$coverage - nominal), na.rm = TRUE))
+    max_deviation <- safe_stat(abs(summary$coverage - nominal), max)
     add(
       if (is.finite(max_deviation) && max_deviation <= 0.05) "ok" else "review",
       "coverage deviation",
-      round(max_deviation, 3),
-      paste("Largest absolute deviation from nominal coverage", nominal, ".")
+      fmt_stat(max_deviation, 3L),
+      paste0("Largest absolute deviation from nominal coverage (", nominal, ").")
     )
   }
 
   if ("mcse_rejection" %in% names(summary)) {
-    max_mcse <- suppressWarnings(max(summary$mcse_rejection, na.rm = TRUE))
+    max_mcse <- safe_stat(summary$mcse_rejection, max)
     add(
       if (is.finite(max_mcse) && max_mcse <= 0.025) "ok" else "review",
       "Monte Carlo standard error",
-      round(max_mcse, 3),
+      fmt_stat(max_mcse, 3L),
       "Large MCSE suggests increasing replications for publication-grade estimates."
     )
   }
 
   if ("reps" %in% names(summary)) {
-    min_reps <- suppressWarnings(min(summary$reps, na.rm = TRUE))
+    min_reps <- safe_stat(summary$reps, min)
+    min_n_sp <- if (!is.null(spec) && !is.null(spec$n) && length(spec$n)) suppressWarnings(min(spec$n, na.rm = TRUE)) else NA_real_
+    is_large_pop <- is.finite(min_reps) && identical(as.integer(min_reps), 1L) && is.finite(min_n_sp) && min_n_sp >= 10000
     add(
-      if (is.finite(min_reps) && min_reps >= 100L) "ok" else "review",
+      if (is_large_pop || (is.finite(min_reps) && min_reps >= 100L)) "ok" else "review",
       "replications",
-      min_reps,
-      "Fewer than 100 analyzed replications is best treated as a smoke test or pilot."
+      if (is.finite(min_reps)) as.integer(min_reps) else "NA",
+      if (is_large_pop) {
+        "Single large pseudo-population draw (N >= 10,000); repeated-sample replications were not used."
+      } else {
+        "Fewer than 100 analyzed replications is best treated as a smoke test or pilot."
+      }
     )
   }
 
   if ("improper_solution_rate" %in% names(summary)) {
-    max_improper <- suppressWarnings(max(summary$improper_solution_rate, na.rm = TRUE))
+    max_improper <- safe_stat(summary$improper_solution_rate, max)
     add(
       if (is.finite(max_improper) && max_improper == 0) "ok" else "warning",
       "improper solutions",
-      round(max_improper, 3),
+      fmt_stat(max_improper, 3L),
       "SEM inadmissible solutions should be reported and interpreted by condition."
     )
   }
@@ -274,13 +300,14 @@ simulation_diagnostics <- function(results, summary, spec = NULL) {
     } else {
       missingness$mean_observed_missing_rate
     }
-    max_missing_deviation <- suppressWarnings(max(abs(
-      calibration_rate - missingness$requested_missing_rate
-    ), na.rm = TRUE))
+    max_missing_deviation <- safe_stat(
+      abs(calibration_rate - missingness$requested_missing_rate),
+      max
+    )
     add(
       if (is.finite(max_missing_deviation) && max_missing_deviation <= 0.05) "ok" else "review",
       "missingness calibration",
-      round(max_missing_deviation, 3),
+      fmt_stat(max_missing_deviation, 3L),
       "Observed missingness should be checked against the requested missing-data rate by condition."
     )
   }
@@ -398,9 +425,12 @@ publication_recommendations <- function(diagnostics, checklist = NULL) {
 #' unlink(path)
 #' @export
 publication_summary_text <- function(spec, diagnostics, checklist = NULL, recommendations = NULL) {
-  if (identical(spec$type, "sem") || inherits(spec, "mcsimr_sem_spec")) {
+  if (is_sem_spec(spec)) {
     validate_sem_spec(spec)
     model_family <- "structural equation model"
+  } else if (is_custom_spec(spec)) {
+    validate_custom_spec(spec)
+    model_family <- spec$model_label
   } else {
     validate_ols_spec(spec)
     model_family <- "ordinary least squares regression model"
@@ -426,16 +456,27 @@ publication_summary_text <- function(spec, diagnostics, checklist = NULL, recomm
     "No additional recommendations were generated."
   }
 
+  design_sentence <- if (is_custom_spec(spec)) {
+    paste0(
+      "The design evaluated ", nrow(spec$conditions), " condition(s) across ",
+      paste(spec$condition_cols, collapse = ", "), ", with ",
+      spec$reps, " replication(s) per condition, alpha = ", spec$alpha,
+      ", and seed = ", spec$seed, "."
+    )
+  } else {
+    paste0(
+      "The design used ", length(spec$n), " sample-size level(s), ",
+      spec$reps, " replication(s) per condition, alpha = ", spec$alpha,
+      ", and seed = ", spec$seed, "."
+    )
+  }
+
   paste(
     paste0(
       "This simulation study evaluated a ", model_family, " design for the research question: ",
       spec$research_question
     ),
-    paste0(
-      "The design used ", length(spec$n), " sample-size level(s), ",
-      spec$reps, " replication(s) per condition, alpha = ", spec$alpha,
-      ", and seed = ", spec$seed, "."
-    ),
+    design_sentence,
     paste0("Design rationale: ", spec$design_rationale),
     paste0("Metric rationale: ", spec$metric_rationale),
     paste0("Interpretation plan: ", spec$interpretation_plan),
@@ -466,14 +507,21 @@ recommendation_for_check <- function(check) {
     "Monte Carlo standard error" = "Increase replications until Monte Carlo error is small enough for the intended claim.",
     "replications" = "Treat the current run as a pilot or increase replications for publication-grade estimates.",
     "improper solutions" = "Report inadmissible SEM solutions and consider design changes that reduce improper estimates.",
+    "missingness calibration" = "Inspect missingness_diagnostics(), verify missing_targets and missing_driver, and increase replications or sample size if realized rates drift from requested rates.",
     "results" = "Run the simulation and verify that result files were created.",
     "Review this diagnostic before treating the simulation as publication-ready."
   )
 }
 
 object_checksum <- function(x) {
+  if (inherits(x, "mcsimr_spec") && is.list(x)) {
+    x$created_at <- NULL
+    if (is_custom_spec(x)) {
+      x <- spec_for_yaml(x)
+    }
+  }
   path <- tempfile(fileext = ".rds")
   on.exit(unlink(path), add = TRUE)
-  saveRDS(x, path)
+  saveRDS(x, path, compress = FALSE)
   unname(tools::md5sum(path))
 }
